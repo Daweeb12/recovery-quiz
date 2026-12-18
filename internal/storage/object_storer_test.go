@@ -212,14 +212,13 @@ func (f *fakeSecretsManager) GetSecretValue(_ context.Context, params *secretsma
 	return &secretsmanager.GetSecretValueOutput{SecretString: aws.String(val)}, nil
 }
 
-func TestSecretsManagerProviderLoadsEncryptor(t *testing.T) {
+func TestSecretsManagerLoadsEncryptor(t *testing.T) {
 	sm := &fakeSecretsManager{
 		secrets: map[string]string{
 			"recovery-quiz/key-json": `{"encryptionKey":"my-secret-passphrase-from-sm"}`,
 		},
 	}
-	provider := NewSecretsManagerProvider(sm)
-	enc, err := NewEncryptorFromSecretsManager(context.Background(), provider, "recovery-quiz/key-json")
+	enc, err := NewEncryptorFromSecretsManager(context.Background(), sm, "recovery-quiz/key-json")
 	if err != nil {
 		t.Fatalf("load encryptor from secrets manager: %v", err)
 	}

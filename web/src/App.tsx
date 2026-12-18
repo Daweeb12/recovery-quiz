@@ -64,11 +64,81 @@ function formatDate(iso: string): string {
   });
 }
 
-function scoreColor(score: number): string {
-  if (score >= 80) return '#0f9d7a';
-  if (score >= 60) return '#2563eb';
-  if (score >= 35) return '#d97706';
-  return '#dc2626';
+function ChevronIcon({ open }: { open: boolean }) {
+  return (
+    <svg
+      className={`chevron-icon${open ? ' is-open' : ''}`}
+      width="16"
+      height="16"
+      viewBox="0 0 16 16"
+      fill="none"
+      aria-hidden="true"
+    >
+      <path
+        d="M4 6l4 4 4-4"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function WelcomeSkeleton() {
+  return (
+    <section className="card" aria-busy="true" aria-label="Loading check-in">
+      <div className="skeleton-stack">
+        <div className="skeleton-block" style={{ width: '96px', height: '12px' }} />
+        <div className="skeleton-block" style={{ width: '75%', height: '28px' }} />
+        <div className="skeleton-block" style={{ width: '100%', height: '16px' }} />
+        <div className="skeleton-block" style={{ width: '82%', height: '16px' }} />
+        <div
+          className="skeleton-block"
+          style={{ width: '168px', height: '40px', marginTop: '12px' }}
+        />
+      </div>
+    </section>
+  );
+}
+
+function ResultSkeleton() {
+  return (
+    <div className="skeleton-stack" aria-busy="true" aria-label="Calculating recovery score">
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div className="skeleton-block" style={{ width: '110px', height: '44px' }} />
+        <div className="skeleton-block" style={{ width: '140px', height: '20px' }} />
+      </div>
+      <div className="skeleton-block" style={{ width: '90%', height: '16px', marginTop: '8px' }} />
+      <div className="pillars-grid" style={{ marginTop: '12px', marginBottom: 0 }}>
+        {[0, 1, 2, 3].map((i) => (
+          <div key={i} className="skeleton-stack" style={{ gap: '8px' }}>
+            <div className="skeleton-block" style={{ width: '60%', height: '14px' }} />
+            <div className="skeleton-block" style={{ width: '100%', height: '4px' }} />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function HistorySkeleton() {
+  return (
+    <div aria-busy="true" aria-label="Loading previous check-ins">
+      {[0, 1].map((i) => (
+        <div key={i} className="skeleton-row">
+          <div style={{ display: 'flex', gap: '16px', alignItems: 'center', width: '70%' }}>
+            <div className="skeleton-block" style={{ width: '48px', height: '20px' }} />
+            <div className="skeleton-stack" style={{ gap: '6px', flex: 1 }}>
+              <div className="skeleton-block" style={{ width: '45%', height: '14px' }} />
+              <div className="skeleton-block" style={{ width: '65%', height: '12px' }} />
+            </div>
+          </div>
+          <div className="skeleton-block" style={{ width: '16px', height: '16px' }} />
+        </div>
+      ))}
+    </div>
+  );
 }
 
 export function App() {
@@ -79,6 +149,7 @@ export function App() {
   const [view, setView] = useState<View>('welcome');
   const [latestResult, setLatestResult] = useState<QuizResult | null>(null);
   const [history, setHistory] = useState<QuizResult[]>([]);
+  const [historyLoading, setHistoryLoading] = useState<boolean>(true);
   const [expandedHistoryId, setExpandedHistoryId] = useState<string | null>(null);
 
   const [loading, setLoading] = useState<boolean>(true);
@@ -110,12 +181,16 @@ export function App() {
 
   useEffect(() => {
     let active = true;
+    setHistoryLoading(true);
     fetchUserResults(userId)
       .then((resp) => {
         if (active) setHistory(resp.results ?? []);
       })
       .catch(() => {
         if (active) setHistory([]);
+      })
+      .finally(() => {
+        if (active) setHistoryLoading(false);
       });
     return () => {
       active = false;
@@ -128,7 +203,9 @@ export function App() {
     return nextId ? quiz.questions[nextId] ?? null : null;
   }, [quiz, answers]);
 
-  const isReadyToSubmit = Boolean(quiz && answers.length >= quiz.coreQuestionCount && !currentQuestion);
+  const isReadyToSubmit = Boolean(
+    quiz && answers.length >= quiz.coreQuestionCount && !currentQuestion,
+  );
 
   const handleStartFresh = () => {
     clearDraftAnswers(userId);
@@ -197,201 +274,224 @@ export function App() {
     }
   };
 
-  if (loading) {
-    return (
-      <div className="app-shell">
-        <div className="card center-box">Loading Recovery Check-In...</div>
-      </div>
-    );
-  }
-
   return (
     <div className="app-shell">
       <header className="top-bar">
-        <div className="brand" onClick={() => setView('welcome')} role="button" tabIndex={0}>
-          <span className="brand-dot" />
-          <span>Recovery Check-In</span>
-        </div>
+        <button type="button" className="brand" onClick={() => setView('welcome')}>
+          Recovery Check-In
+        </button>
+        {!historyLoading && history.length > 0 && (
+          <span className="top-meta">
+            {history.length} {history.length === 1 ? 'entry' : 'entries'}
+          </span>
+        )}
       </header>
 
-      {error && <div className="alert-error">{error}</div>}
+      {error && (
+        <div className="alert-error" role="alert">
+          {error}
+        </div>
+      )}
 
       <main className="main-content">
-        {view === 'welcome' && quiz && (
-          <section className="card hero-card">
-            <span className="pill-badge">Training • Sleep • Feelings • Stress</span>
-            <h1>{quiz.title}</h1>
-            <p className="hero-desc">{quiz.description}</p>
+        {loading ? (
+          <WelcomeSkeleton />
+        ) : (
+          <>
+            {view === 'welcome' && quiz && (
+              <section className="card hero-card">
+                <span className="eyebrow">Daily Check-In</span>
+                <h1>{quiz.title}</h1>
+                <p className="hero-desc">{quiz.description}</p>
 
-            <div className="disclaimer-box">
-              <strong>Not Doctor&apos;s Advice:</strong> {quiz.disclaimer}
-            </div>
-
-            <div className="hero-actions">
-              {answers.length > 0 && (
-                <button className="btn-primary" onClick={handleResume}>
-                  Resume Check-In ({answers.length} answered)
-                </button>
-              )}
-              <button
-                className={answers.length > 0 ? 'btn-secondary' : 'btn-primary'}
-                onClick={handleStartFresh}
-              >
-                {answers.length > 0 ? 'Start Fresh' : 'Start Recovery Check-In'}
-              </button>
-            </div>
-          </section>
-        )}
-
-        {view === 'quiz' && quiz && (
-          <section className="card quiz-card">
-            <div className="quiz-meta">
-              <span className="step-counter">
-                Question {answers.length + (currentQuestion ? 1 : 0)}
-                {currentQuestion?.isConditional ? ' (Follow-up)' : ''}
-              </span>
-              {currentQuestion && (
-                <span className={`cat-badge cat-${currentQuestion.category}`}>
-                  {CATEGORY_LABELS[currentQuestion.category]}
-                </span>
-              )}
-            </div>
-
-            <div className="progress-track">
-              <div
-                className="progress-fill"
-                style={{
-                  width: `${Math.min(100, Math.round((answers.length / quiz.coreQuestionCount) * 100))}%`,
-                }}
-              />
-            </div>
-
-            {submitting ? (
-              <div className="center-box">Calculating your 0–100 recovery score...</div>
-            ) : currentQuestion ? (
-              <>
-                <h2 className="question-prompt">{currentQuestion.prompt}</h2>
-
-                <div
-                  className={
-                    currentQuestion.id === 'q_workout_rating'
-                      ? 'options-grid rating-grid'
-                      : 'options-list'
-                  }
-                >
-                  {currentQuestion.options.map((opt) => (
-                    <button
-                      key={opt.id}
-                      className="option-card"
-                      onClick={() => handleSelectOption(currentQuestion, opt.id)}
-                    >
-                      <span className="option-label">{opt.label}</span>
-                      {opt.description && (
-                        <span className="option-desc">{opt.description}</span>
-                      )}
+                <div className="actions-row">
+                  {answers.length > 0 && (
+                    <button type="button" className="btn-primary" onClick={handleResume}>
+                      Resume Check-In ({answers.length} answered)
                     </button>
-                  ))}
+                  )}
+                  <button
+                    type="button"
+                    className={answers.length > 0 ? 'btn-secondary' : 'btn-primary'}
+                    onClick={handleStartFresh}
+                  >
+                    {answers.length > 0 ? 'Start Fresh' : 'Start Check-In'}
+                  </button>
                 </div>
-              </>
-            ) : isReadyToSubmit ? (
-              <div className="center-box">
-                <p>All questions answered. Ready to submit your check-in.</p>
-                <button className="btn-primary" onClick={handleRetrySubmit}>
-                  Submit &amp; Calculate Score
-                </button>
-              </div>
-            ) : null}
+              </section>
+            )}
 
-            <div className="quiz-footer">
-              <button className="btn-ghost" onClick={handleBack} disabled={submitting}>
-                ← Back
-              </button>
-              <span className="saved-hint">Answers saved locally in browser</span>
-            </div>
-          </section>
-        )}
+            {view === 'quiz' && quiz && (
+              <section className="card quiz-card">
+                <div className="quiz-meta">
+                  <span className="step-counter">
+                    Question {answers.length + (currentQuestion ? 1 : 0)}
+                    {currentQuestion?.isConditional ? ' · Follow-up' : ''}
+                  </span>
+                  {currentQuestion && (
+                    <span className="cat-tag">{CATEGORY_LABELS[currentQuestion.category]}</span>
+                  )}
+                </div>
 
-        {view === 'result' && latestResult && (
-          <section className="card result-card">
-            <div className="result-header">
-              <div
-                className="score-ring"
-                style={{
-                  borderColor: scoreColor(latestResult.score),
-                  color: scoreColor(latestResult.score),
-                }}
-              >
-                <span className="score-value">{latestResult.score}</span>
-                <span className="score-max">/ 100</span>
-              </div>
+                <div className="progress-track">
+                  <div
+                    className="progress-fill"
+                    style={{
+                      width: `${Math.min(100, Math.round((answers.length / quiz.coreQuestionCount) * 100))}%`,
+                    }}
+                  />
+                </div>
 
-              <div className="result-summary">
-                <span className={`tier-badge tier-${latestResult.tier.key}`}>
-                  {latestResult.tier.label}
-                </span>
-                <h2>Recovery Score: {latestResult.score} / 100</h2>
-                <p>{latestResult.tier.summary}</p>
-                <p className="muted-meta">
-                  Completed {formatDate(latestResult.completedAt)} • {latestResult.questionsTaken}{' '}
-                  questions answered
-                </p>
-              </div>
-            </div>
+                {submitting ? (
+                  <ResultSkeleton />
+                ) : currentQuestion ? (
+                  <>
+                    <h2 className="question-prompt">{currentQuestion.prompt}</h2>
 
-            <div className="pillars-grid">
-              {(['training', 'sleep', 'feelings', 'stress'] as Category[]).map((cat) => {
-                const val = latestResult.categoryScores[cat];
-                if (val === undefined) return null;
-                return (
-                  <div key={cat} className="pillar-item">
-                    <div className="pillar-row">
-                      <span>{CATEGORY_LABELS[cat]}</span>
-                      <strong>{val}%</strong>
-                    </div>
-                    <div className="pillar-bar-track">
-                      <div
-                        className="pillar-bar-fill"
-                        style={{ width: `${val}%`, backgroundColor: scoreColor(val) }}
-                      />
-                    </div>
+                    {currentQuestion.id === 'q_workout_rating' ? (
+                      <div>
+                        <div className="rating-scale" role="group" aria-label="Workout rating 1 to 10">
+                          {currentQuestion.options.map((opt, idx) => (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              className="rating-btn"
+                              title={opt.description || opt.label}
+                              onClick={() => handleSelectOption(currentQuestion, opt.id)}
+                            >
+                              {idx + 1}
+                            </button>
+                          ))}
+                        </div>
+                        <div className="rating-anchors">
+                          <span>1 — Drained</span>
+                          <span>5 — Average</span>
+                          <span>10 — Peak</span>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="options-list">
+                        {currentQuestion.options.map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            className="option-card"
+                            onClick={() => handleSelectOption(currentQuestion, opt.id)}
+                          >
+                            <span className="option-label">{opt.label}</span>
+                            {opt.description && (
+                              <span className="option-desc">{opt.description}</span>
+                            )}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </>
+                ) : isReadyToSubmit ? (
+                  <div className="ready-box">
+                    <p>All questions answered. Ready to calculate your score.</p>
+                    <button type="button" className="btn-primary" onClick={handleRetrySubmit}>
+                      Submit &amp; Calculate Score
+                    </button>
                   </div>
-                );
-              })}
-            </div>
+                ) : null}
 
-            <div className="suggestions-box">
-              <h3>General Wellness Suggestions</h3>
-              <ul>
-                {latestResult.tier.suggestions.map((tip, i) => (
-                  <li key={i}>{tip}</li>
-                ))}
-              </ul>
-            </div>
+                <div className="quiz-footer">
+                  <button
+                    type="button"
+                    className="btn-ghost"
+                    onClick={handleBack}
+                    disabled={submitting}
+                  >
+                    ← Back
+                  </button>
+                </div>
+              </section>
+            )}
 
-            <div className="disclaimer-box">
-              <strong>Not Doctor&apos;s Advice:</strong> {latestResult.disclaimer}
-            </div>
+            {view === 'result' && latestResult && (
+              <section className="card result-card">
+                <div className="result-top">
+                  <div className="score-display">
+                    <span className="score-number">{latestResult.score}</span>
+                    <span className="score-denom">/ 100</span>
+                  </div>
 
-            <div className="hero-actions">
-              <button className="btn-primary" onClick={handleStartFresh}>
-                Take Another Check-In
-              </button>
-              <button className="btn-secondary" onClick={() => setView('welcome')}>
-                Back to Overview
-              </button>
-            </div>
-          </section>
+                  <span className="tier-indicator">
+                    <span className={`tier-dot tier-dot-${latestResult.tier.key}`} />
+                    {latestResult.tier.label}
+                  </span>
+                </div>
+
+                <div className="result-copy">
+                  <p className="result-summary-text">{latestResult.tier.summary}</p>
+                  <p className="muted-meta" style={{ margin: 0 }}>
+                    {formatDate(latestResult.completedAt)} · {latestResult.questionsTaken} questions
+                  </p>
+                </div>
+
+                <div className="pillars-grid">
+                  {(['training', 'sleep', 'feelings', 'stress'] as Category[]).map((cat) => {
+                    const val = latestResult.categoryScores[cat];
+                    if (val === undefined) return null;
+                    return (
+                      <div key={cat} className="pillar-item">
+                        <div className="pillar-row">
+                          <span>{CATEGORY_LABELS[cat]}</span>
+                          <strong>{val}%</strong>
+                        </div>
+                        <div className="pillar-bar-track">
+                          <div
+                            className={`pillar-bar-fill${val >= 80 ? ' is-strong' : ''}`}
+                            style={{ width: `${val}%` }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="suggestions-section">
+                  <h3>Suggestions</h3>
+                  <ul>
+                    {latestResult.tier.suggestions.map((tip, i) => (
+                      <li key={i}>{tip}</li>
+                    ))}
+                  </ul>
+                </div>
+
+                <p className="result-footnote">
+                  For self-reflection only — not medical advice.
+                </p>
+
+                <div className="actions-row">
+                  <button type="button" className="btn-primary" onClick={handleStartFresh}>
+                    New Check-In
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => setView('welcome')}
+                  >
+                    Overview
+                  </button>
+                </div>
+              </section>
+            )}
+          </>
         )}
 
         <section className="card history-card">
           <div className="history-header">
-            <h3>Your Previous Check-Ins</h3>
-            <span className="muted-meta">{history.length} saved</span>
+            <h3>Previous Check-Ins</h3>
+            {!historyLoading && <span className="muted-meta">{history.length} saved</span>}
           </div>
 
-          {history.length === 0 ? (
-            <p className="muted-meta">
-              No completed check-ins yet. Complete the quiz to save your first recovery score.
+          {historyLoading ? (
+            <HistorySkeleton />
+          ) : history.length === 0 ? (
+            <p className="muted-meta" style={{ margin: 0 }}>
+              No completed check-ins yet.
             </p>
           ) : (
             <div className="history-list">
@@ -400,24 +500,25 @@ export function App() {
                 return (
                   <div key={item.id} className="history-item">
                     <button
+                      type="button"
                       className="history-row"
+                      aria-expanded={isExpanded}
                       onClick={() => setExpandedHistoryId(isExpanded ? null : item.id)}
                     >
                       <div className="history-left">
                         <span
-                          className="history-score"
-                          style={{ color: scoreColor(item.score) }}
+                          className={`history-score${item.score >= 80 ? ' is-strong' : ''}`}
                         >
                           {item.score}/100
                         </span>
                         <div>
                           <div className="history-tier">{item.tier.label}</div>
                           <div className="muted-meta">
-                            {formatDate(item.completedAt)} • {item.questionsTaken} questions
+                            {formatDate(item.completedAt)} · {item.questionsTaken} questions
                           </div>
                         </div>
                       </div>
-                      <span className="chevron">{isExpanded ? '▲' : '▼'}</span>
+                      <ChevronIcon open={isExpanded} />
                     </button>
 
                     {isExpanded && (
@@ -441,8 +542,8 @@ export function App() {
       </main>
 
       <footer className="site-footer">
-        <strong>Medical Disclaimer:</strong> This app is for personal wellness tracking only and
-        does not constitute medical or doctor&apos;s advice.
+        {quiz?.disclaimer ??
+          'For personal wellness tracking only. Not medical advice, diagnosis, or treatment.'}
       </footer>
     </div>
   );

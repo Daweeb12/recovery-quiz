@@ -20,12 +20,12 @@ import (
 // Handler is the native AWS Lambda API Gateway v2 handler for the Recovery Quiz API.
 type Handler struct {
 	engine        *quiz.Engine
-	store         storage.Store
+	store         *storage.ResultRepository
 	allowedOrigin string
 }
 
 // NewHandler constructs the native Lambda API handler.
-func NewHandler(engine *quiz.Engine, store storage.Store) *Handler {
+func NewHandler(engine *quiz.Engine, store *storage.ResultRepository) *Handler {
 	origin := os.Getenv("ALLOWED_ORIGIN")
 	if origin == "" {
 		origin = "*"

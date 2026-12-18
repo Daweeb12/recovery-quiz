@@ -12,12 +12,6 @@ import (
 	apperrors "recovery-quiz/internal"
 )
 
-// Encryptor handles symmetric encryption and decryption of object payloads.
-type Encryptor interface {
-	Encrypt(plaintext []byte) ([]byte, error)
-	Decrypt(ciphertext []byte) ([]byte, error)
-}
-
 // AESGCMEncryptor encrypts and decrypts payloads using AES-256-GCM with a random nonce.
 type AESGCMEncryptor struct {
 	aead cipher.AEAD
@@ -75,7 +69,7 @@ func (e *AESGCMEncryptor) Decrypt(ciphertext []byte) ([]byte, error) {
 	return plaintext, nil
 }
 
-func shouldUseCrypto(enc Encryptor, opts ...bool) bool {
+func shouldUseCrypto(enc *AESGCMEncryptor, opts ...bool) bool {
 	if enc == nil {
 		return false
 	}

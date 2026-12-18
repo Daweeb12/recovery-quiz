@@ -3,6 +3,19 @@ import type { Answer, QuizDefinition, QuizResult, ResultsResponse } from './type
 const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/+$/, '');
 const USER_ID_KEY = 'recovery_quiz_user_id';
 const DRAFT_PREFIX = 'recovery_quiz_draft_';
+const CACHE_TTL_MS = 60_000;
+
+interface CacheEntry<T> {
+  value: T;
+  expiresAt: number;
+}
+
+let quizCache: CacheEntry<QuizDefinition> | null = null;
+const resultsCache = new Map<string, CacheEntry<ResultsResponse>>();
+
+function isFresh<T>(entry: CacheEntry<T> | null | undefined): entry is CacheEntry<T> {
+  return Boolean(entry && Date.now() < entry.expiresAt);
+}
 
 function generateUUID(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -41,11 +54,16 @@ export function clearDraftAnswers(userId: string): void {
 }
 
 export async function fetchQuizDefinition(): Promise<QuizDefinition> {
+  if (isFresh(quizCache)) {
+    return quizCache.value;
+  }
   const res = await fetch(`${API_BASE}/api/quiz`);
   if (!res.ok) {
     throw new Error(`Failed to load quiz (${res.status})`);
   }
-  return res.json();
+  const data: QuizDefinition = await res.json();
+  quizCache = { value: data, expiresAt: Date.now() + CACHE_TTL_MS };
+  return data;
 }
 
 export async function submitQuizAnswers(
@@ -61,14 +79,22 @@ export async function submitQuizAnswers(
     const body = await res.json().catch(() => ({ error: 'Submission failed' }));
     throw new Error(body.error || `Submission failed (${res.status})`);
   }
-  return res.json();
+  const result: QuizResult = await res.json();
+  resultsCache.delete(userId);
+  return result;
 }
 
 export async function fetchUserResults(userId: string): Promise<ResultsResponse> {
+  const cached = resultsCache.get(userId);
+  if (isFresh(cached)) {
+    return cached.value;
+  }
   const res = await fetch(`${API_BASE}/api/users/${encodeURIComponent(userId)}/results`);
   if (!res.ok) {
     const body = await res.json().catch(() => ({ error: 'Failed to load history' }));
     throw new Error(body.error || `Failed to load history (${res.status})`);
   }
-  return res.json();
+  const data: ResultsResponse = await res.json();
+  resultsCache.set(userId, { value: data, expiresAt: Date.now() + CACHE_TTL_MS });
+  return data;
 }

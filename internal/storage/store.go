@@ -25,14 +25,6 @@ type ObjectStorer interface {
 	List(ctx context.Context, prefix string) ([]string, error)
 }
 
-// Store defines the quiz-domain persistence contract used by the HTTP API.
-type Store interface {
-	Mode() string
-	SaveResult(ctx context.Context, result *quiz.QuizResult) error
-	ListResults(ctx context.Context, userID string) ([]quiz.QuizResult, error)
-	DeleteResult(ctx context.Context, userID, key string) error
-}
-
 // ValidateUserID ensures the userId is safe for object keys and filesystem paths.
 func ValidateUserID(userID string) error {
 	if !validUserIDPattern.MatchString(userID) {

@@ -1,0 +1,19 @@
+output "api_endpoint" {
+  description = "Public HTTPS URL of the Recovery Quiz web app and API"
+  value       = aws_apigatewayv2_api.http_api.api_endpoint
+}
+
+output "s3_bucket_name" {
+  description = "Amazon S3 bucket storing encrypted user quiz results"
+  value       = aws_s3_bucket.quiz_data.id
+}
+
+output "encryption_key_secret_arn" {
+  description = "AWS Secrets Manager ARN for the AES-256 encryption key"
+  value       = aws_secretsmanager_secret.encryption_key.arn
+}
+
+output "lambda_function_name" {
+  description = "Deployed AWS Lambda function name"
+  value       = aws_lambda_function.app.function_name
+}

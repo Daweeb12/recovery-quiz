@@ -28,11 +28,10 @@ func main() {
 		log.Fatalf("load aws config: %v", err)
 	}
 
-	var enc storage.Encryptor
+	var enc *storage.AESGCMEncryptor
 	secretID := os.Getenv("ENCRYPTION_KEY_SECRET_ID")
 	if secretID != "" {
-		smProvider := storage.NewSecretsManagerProvider(secretsmanager.NewFromConfig(awsCfg))
-		enc, err = storage.NewEncryptorFromSecretsManager(ctx, smProvider, secretID)
+		enc, err = storage.NewEncryptorFromSecretsManager(ctx, secretsmanager.NewFromConfig(awsCfg), secretID)
 		if err != nil {
 			log.Fatalf("load encryption key from secrets manager: %v", err)
 		}

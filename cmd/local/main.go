@@ -155,10 +155,9 @@ func buildObjectStorer(ctx context.Context, cfg Config) (storage.ObjectStorer, e
 		if err != nil {
 			return nil, err
 		}
-		var enc storage.Encryptor
+		var enc *storage.AESGCMEncryptor
 		if cfg.EncryptionKeySecretID != "" {
-			smProvider := storage.NewSecretsManagerProvider(secretsmanager.NewFromConfig(awsCfg))
-			enc, err = storage.NewEncryptorFromSecretsManager(ctx, smProvider, cfg.EncryptionKeySecretID)
+			enc, err = storage.NewEncryptorFromSecretsManager(ctx, secretsmanager.NewFromConfig(awsCfg), cfg.EncryptionKeySecretID)
 			if err != nil {
 				return nil, err
 			}
@@ -166,7 +165,7 @@ func buildObjectStorer(ctx context.Context, cfg Config) (storage.ObjectStorer, e
 		return storage.NewS3ObjectStorer(s3.NewFromConfig(awsCfg), cfg.S3Bucket, enc), nil
 	}
 
-	var enc storage.Encryptor
+	var enc *storage.AESGCMEncryptor
 	if cfg.LocalEncryptionKey != "" {
 		var err error
 		enc, err = storage.NewAESGCMEncryptorFromBase64(cfg.LocalEncryptionKey)

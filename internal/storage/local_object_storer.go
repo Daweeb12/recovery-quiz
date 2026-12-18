@@ -16,14 +16,14 @@ import (
 // with optional transparent payload encryption.
 type LocalObjectStorer struct {
 	baseDir   string
-	encryptor Encryptor
+	encryptor *AESGCMEncryptor
 	mu        sync.RWMutex
 }
 
 // NewLocalObjectStorer initializes a local directory ObjectStorer.
-// An optional Encryptor may be provided to enable application-level payload encryption.
-func NewLocalObjectStorer(baseDir string, encryptor ...Encryptor) *LocalObjectStorer {
-	var enc Encryptor
+// An optional AESGCMEncryptor may be provided to enable application-level payload encryption.
+func NewLocalObjectStorer(baseDir string, encryptor ...*AESGCMEncryptor) *LocalObjectStorer {
+	var enc *AESGCMEncryptor
 	if len(encryptor) > 0 {
 		enc = encryptor[0]
 	}
@@ -135,11 +135,11 @@ func (l *LocalObjectStorer) List(_ context.Context, prefix string) ([]string, er
 type MemoryObjectStorer struct {
 	mu        sync.RWMutex
 	objects   map[string][]byte
-	encryptor Encryptor
+	encryptor *AESGCMEncryptor
 }
 
-func NewMemoryObjectStorer(encryptor ...Encryptor) *MemoryObjectStorer {
-	var enc Encryptor
+func NewMemoryObjectStorer(encryptor ...*AESGCMEncryptor) *MemoryObjectStorer {
+	var enc *AESGCMEncryptor
 	if len(encryptor) > 0 {
 		enc = encryptor[0]
 	}

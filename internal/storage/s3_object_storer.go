@@ -27,13 +27,13 @@ type S3API interface {
 type S3ObjectStorer struct {
 	client    S3API
 	bucket    string
-	encryptor Encryptor
+	encryptor *AESGCMEncryptor
 }
 
 // NewS3ObjectStorer constructs a generic S3 ObjectStorer for the given bucket.
-// An optional Encryptor may be provided to enable application-level payload encryption.
-func NewS3ObjectStorer(client S3API, bucket string, encryptor ...Encryptor) *S3ObjectStorer {
-	var enc Encryptor
+// An optional AESGCMEncryptor may be provided to enable application-level payload encryption.
+func NewS3ObjectStorer(client S3API, bucket string, encryptor ...*AESGCMEncryptor) *S3ObjectStorer {
+	var enc *AESGCMEncryptor
 	if len(encryptor) > 0 {
 		enc = encryptor[0]
 	}

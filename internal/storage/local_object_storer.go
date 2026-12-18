@@ -12,24 +12,43 @@ import (
 	apperrors "recovery-quiz/internal"
 )
 
-// LocalObjectStorer implements ObjectStorer using the local filesystem for development.
+// LocalObjectStorer implements ObjectStorer using the local filesystem for development,
+// with optional transparent payload encryption.
 type LocalObjectStorer struct {
-	baseDir string
-	mu      sync.RWMutex
+	baseDir   string
+	encryptor Encryptor
+	mu        sync.RWMutex
 }
 
 // NewLocalObjectStorer initializes a local directory ObjectStorer.
-func NewLocalObjectStorer(baseDir string) *LocalObjectStorer {
-	return &LocalObjectStorer{baseDir: baseDir}
+// An optional Encryptor may be provided to enable application-level payload encryption.
+func NewLocalObjectStorer(baseDir string, encryptor ...Encryptor) *LocalObjectStorer {
+	var enc Encryptor
+	if len(encryptor) > 0 {
+		enc = encryptor[0]
+	}
+	return &LocalObjectStorer{baseDir: baseDir, encryptor: enc}
 }
 
 func (l *LocalObjectStorer) Mode() string {
+	if l.encryptor != nil {
+		return "local+encrypted"
+	}
 	return "local"
 }
 
-func (l *LocalObjectStorer) Upload(_ context.Context, key string, data []byte, _ string, _ ...bool) error {
+func (l *LocalObjectStorer) Upload(_ context.Context, key string, data []byte, _ string, isEncrypted ...bool) error {
 	if err := ValidateObjectKey(key); err != nil {
 		return err
+	}
+
+	payload := data
+	if shouldUseCrypto(l.encryptor, isEncrypted...) {
+		encrypted, err := l.encryptor.Encrypt(data)
+		if err != nil {
+			return err
+		}
+		payload = encrypted
 	}
 
 	l.mu.Lock()
@@ -39,13 +58,13 @@ func (l *LocalObjectStorer) Upload(_ context.Context, key string, data []byte, _
 	if err := os.MkdirAll(filepath.Dir(fullPath), 0o755); err != nil {
 		return fmt.Errorf("local mkdir: %w", err)
 	}
-	if err := os.WriteFile(fullPath, data, 0o644); err != nil {
+	if err := os.WriteFile(fullPath, payload, 0o644); err != nil {
 		return fmt.Errorf("local write %s: %w", key, err)
 	}
 	return nil
 }
 
-func (l *LocalObjectStorer) Download(_ context.Context, key string, _ ...bool) ([]byte, error) {
+func (l *LocalObjectStorer) Download(_ context.Context, key string, isEncrypted ...bool) ([]byte, error) {
 	if err := ValidateObjectKey(key); err != nil {
 		return nil, err
 	}
@@ -60,6 +79,9 @@ func (l *LocalObjectStorer) Download(_ context.Context, key string, _ ...bool) (
 			return nil, fmt.Errorf("%w: %s", apperrors.ErrObjectNotFound, key)
 		}
 		return nil, fmt.Errorf("local read %s: %w", key, err)
+	}
+	if shouldUseCrypto(l.encryptor, isEncrypted...) {
+		return l.encryptor.Decrypt(data)
 	}
 	return data, nil
 }
@@ -108,35 +130,53 @@ func (l *LocalObjectStorer) List(_ context.Context, prefix string) ([]string, er
 	return keys, nil
 }
 
-// MemoryObjectStorer is an in-memory ObjectStorer for unit and HTTP tests.
+// MemoryObjectStorer is an in-memory ObjectStorer for unit and HTTP tests,
+// with optional transparent payload encryption.
 type MemoryObjectStorer struct {
-	mu      sync.RWMutex
-	objects map[string][]byte
+	mu        sync.RWMutex
+	objects   map[string][]byte
+	encryptor Encryptor
 }
 
-func NewMemoryObjectStorer() *MemoryObjectStorer {
+func NewMemoryObjectStorer(encryptor ...Encryptor) *MemoryObjectStorer {
+	var enc Encryptor
+	if len(encryptor) > 0 {
+		enc = encryptor[0]
+	}
 	return &MemoryObjectStorer{
-		objects: make(map[string][]byte),
+		objects:   make(map[string][]byte),
+		encryptor: enc,
 	}
 }
 
 func (m *MemoryObjectStorer) Mode() string {
+	if m.encryptor != nil {
+		return "memory+encrypted"
+	}
 	return "memory"
 }
 
-func (m *MemoryObjectStorer) Upload(_ context.Context, key string, data []byte, _ string, _ ...bool) error {
+func (m *MemoryObjectStorer) Upload(_ context.Context, key string, data []byte, _ string, isEncrypted ...bool) error {
 	if err := ValidateObjectKey(key); err != nil {
 		return err
 	}
+	payload := data
+	if shouldUseCrypto(m.encryptor, isEncrypted...) {
+		encrypted, err := m.encryptor.Encrypt(data)
+		if err != nil {
+			return err
+		}
+		payload = encrypted
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	cp := make([]byte, len(data))
-	copy(cp, data)
+	cp := make([]byte, len(payload))
+	copy(cp, payload)
 	m.objects[key] = cp
 	return nil
 }
 
-func (m *MemoryObjectStorer) Download(_ context.Context, key string, _ ...bool) ([]byte, error) {
+func (m *MemoryObjectStorer) Download(_ context.Context, key string, isEncrypted ...bool) ([]byte, error) {
 	if err := ValidateObjectKey(key); err != nil {
 		return nil, err
 	}
@@ -148,6 +188,9 @@ func (m *MemoryObjectStorer) Download(_ context.Context, key string, _ ...bool) 
 	}
 	cp := make([]byte, len(data))
 	copy(cp, data)
+	if shouldUseCrypto(m.encryptor, isEncrypted...) {
+		return m.encryptor.Decrypt(cp)
+	}
 	return cp, nil
 }
 

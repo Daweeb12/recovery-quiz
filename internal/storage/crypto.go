@@ -1,7 +1,6 @@
 package storage
 
 import (
-	"context"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
@@ -76,58 +75,12 @@ func (e *AESGCMEncryptor) Decrypt(ciphertext []byte) ([]byte, error) {
 	return plaintext, nil
 }
 
-// EncryptedObjectStorer decorates any ObjectStorer with transparent encryption on Upload
-// and decryption on Download.
-type EncryptedObjectStorer struct {
-	inner     ObjectStorer
-	encryptor Encryptor
-}
-
-// NewEncryptedObjectStorer wraps inner with the provided Encryptor.
-func NewEncryptedObjectStorer(inner ObjectStorer, encryptor Encryptor) *EncryptedObjectStorer {
-	return &EncryptedObjectStorer{
-		inner:     inner,
-		encryptor: encryptor,
+func shouldUseCrypto(enc Encryptor, opts ...bool) bool {
+	if enc == nil {
+		return false
 	}
-}
-
-func (s *EncryptedObjectStorer) Mode() string {
-	return s.inner.Mode() + "+encrypted"
-}
-
-func shouldUseCrypto(opts ...bool) bool {
 	if len(opts) > 0 {
 		return opts[0]
 	}
 	return true
-}
-
-func (s *EncryptedObjectStorer) Upload(ctx context.Context, key string, data []byte, contentType string, isEncrypted ...bool) error {
-	if !shouldUseCrypto(isEncrypted...) {
-		return s.inner.Upload(ctx, key, data, contentType)
-	}
-	encrypted, err := s.encryptor.Encrypt(data)
-	if err != nil {
-		return err
-	}
-	return s.inner.Upload(ctx, key, encrypted, "application/octet-stream")
-}
-
-func (s *EncryptedObjectStorer) Download(ctx context.Context, key string, isEncrypted ...bool) ([]byte, error) {
-	raw, err := s.inner.Download(ctx, key)
-	if err != nil {
-		return nil, err
-	}
-	if !shouldUseCrypto(isEncrypted...) {
-		return raw, nil
-	}
-	return s.encryptor.Decrypt(raw)
-}
-
-func (s *EncryptedObjectStorer) Delete(ctx context.Context, key string) error {
-	return s.inner.Delete(ctx, key)
-}
-
-func (s *EncryptedObjectStorer) List(ctx context.Context, prefix string) ([]string, error) {
-	return s.inner.List(ctx, prefix)
 }

@@ -28,17 +28,17 @@ func main() {
 		log.Fatalf("load aws config: %v", err)
 	}
 
-	var objects storage.ObjectStorer = storage.NewS3ObjectStorer(s3.NewFromConfig(awsCfg), bucket)
-
+	var enc storage.Encryptor
 	secretID := os.Getenv("ENCRYPTION_KEY_SECRET_ID")
 	if secretID != "" {
 		smProvider := storage.NewSecretsManagerProvider(secretsmanager.NewFromConfig(awsCfg))
-		enc, err := storage.NewEncryptorFromSecretsManager(ctx, smProvider, secretID)
+		enc, err = storage.NewEncryptorFromSecretsManager(ctx, smProvider, secretID)
 		if err != nil {
 			log.Fatalf("load encryption key from secrets manager: %v", err)
 		}
-		objects = storage.NewEncryptedObjectStorer(objects, enc)
 	}
+
+	objects := storage.NewS3ObjectStorer(s3.NewFromConfig(awsCfg), bucket, enc)
 
 	handler := api.NewHandler(
 		quiz.NewEngine(),

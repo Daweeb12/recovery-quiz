@@ -155,27 +155,26 @@ func buildObjectStorer(ctx context.Context, cfg Config) (storage.ObjectStorer, e
 		if err != nil {
 			return nil, err
 		}
-		var objects storage.ObjectStorer = storage.NewS3ObjectStorer(s3.NewFromConfig(awsCfg), cfg.S3Bucket)
+		var enc storage.Encryptor
 		if cfg.EncryptionKeySecretID != "" {
 			smProvider := storage.NewSecretsManagerProvider(secretsmanager.NewFromConfig(awsCfg))
-			enc, err := storage.NewEncryptorFromSecretsManager(ctx, smProvider, cfg.EncryptionKeySecretID)
+			enc, err = storage.NewEncryptorFromSecretsManager(ctx, smProvider, cfg.EncryptionKeySecretID)
 			if err != nil {
 				return nil, err
 			}
-			objects = storage.NewEncryptedObjectStorer(objects, enc)
 		}
-		return objects, nil
+		return storage.NewS3ObjectStorer(s3.NewFromConfig(awsCfg), cfg.S3Bucket, enc), nil
 	}
 
-	var objects storage.ObjectStorer = storage.NewLocalObjectStorer(cfg.DataDir)
+	var enc storage.Encryptor
 	if cfg.LocalEncryptionKey != "" {
-		enc, err := storage.NewAESGCMEncryptorFromBase64(cfg.LocalEncryptionKey)
+		var err error
+		enc, err = storage.NewAESGCMEncryptorFromBase64(cfg.LocalEncryptionKey)
 		if err != nil {
 			return nil, err
 		}
-		objects = storage.NewEncryptedObjectStorer(objects, enc)
 	}
-	return objects, nil
+	return storage.NewLocalObjectStorer(cfg.DataDir, enc), nil
 }
 
 func buildQuizEngine(cfg Config) (*quiz.Engine, error) {

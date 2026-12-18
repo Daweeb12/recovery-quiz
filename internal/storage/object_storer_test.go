@@ -67,13 +67,12 @@ func (f *fakeS3Client) ListObjectsV2(_ context.Context, params *s3.ListObjectsV2
 
 func TestEncryptedS3ObjectStorerUploadDownloadDelete(t *testing.T) {
 	client := newFakeS3Client()
-	rawS3 := NewS3ObjectStorer(client, "test-bucket")
 
 	enc, err := NewAESGCMEncryptorFromBase64("super-secret-test-key")
 	if err != nil {
 		t.Fatalf("create encryptor: %v", err)
 	}
-	storer := NewEncryptedObjectStorer(rawS3, enc)
+	storer := NewS3ObjectStorer(client, "test-bucket", enc)
 
 	ctx := context.Background()
 	key := "files/hello.txt"
@@ -100,7 +99,7 @@ func TestEncryptedS3ObjectStorerUploadDownloadDelete(t *testing.T) {
 
 	// Verify decryption fails with a wrong key.
 	wrongEnc, _ := NewAESGCMEncryptorFromBase64("different-wrong-key")
-	wrongStorer := NewEncryptedObjectStorer(rawS3, wrongEnc)
+	wrongStorer := NewS3ObjectStorer(client, "test-bucket", wrongEnc)
 	if _, err := wrongStorer.Download(ctx, key); !errors.Is(err, apperrors.ErrDecryptionFailed) {
 		t.Fatalf("expected ErrDecryptionFailed with wrong key, got %v", err)
 	}
@@ -131,7 +130,7 @@ func TestEncryptedS3ObjectStorerUploadDownloadDelete(t *testing.T) {
 func TestResultRepositoryWithEncryptedS3(t *testing.T) {
 	client := newFakeS3Client()
 	enc, _ := NewAESGCMEncryptorFromBase64("repo-test-key")
-	storer := NewEncryptedObjectStorer(NewS3ObjectStorer(client, "test-bucket"), enc)
+	storer := NewS3ObjectStorer(client, "test-bucket", enc)
 	repo := NewResultRepository(storer)
 
 	older := &quiz.QuizResult{

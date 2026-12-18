@@ -150,7 +150,7 @@ func (e *Engine) Evaluate(userID string, answers []Answer) (*QuizResult, error) 
 		ID:             newResultID(),
 		UserID:         userID,
 		Score:          score,
-		Tier:           classifyTier(score),
+		Tier:           e.classifyTier(score),
 		QuestionsTaken: len(items),
 		CategoryScores: catScores,
 		Answers:        items,
@@ -159,53 +159,13 @@ func (e *Engine) Evaluate(userID string, answers []Answer) (*QuizResult, error) 
 	}, nil
 }
 
-func classifyTier(score int) ScoreTier {
-	switch {
-	case score >= 80:
-		return ScoreTier{
-			Key:     "primed",
-			Label:   "Primed to Train",
-			Summary: "Your training readiness, sleep, mood, and stress signals all point to strong recovery today.",
-			Suggestions: []string{
-				"Great day for higher-intensity training, skill work, or progressive overload.",
-				"Keep up your sleep consistency, hydration, and post-session cooldown to sustain momentum.",
-				"Check back in after heavy blocks to catch early fatigue before it builds up.",
-			},
-		}
-	case score >= 60:
-		return ScoreTier{
-			Key:     "steady",
-			Label:   "Steady Recovery",
-			Summary: "You're in a solid middle zone—capable of productive training with mindful pacing.",
-			Suggestions: []string{
-				"Favor moderate, controlled sessions and pay close attention to your warm-up.",
-				"Protect tonight's sleep window and keep stress-management breaks on your calendar.",
-				"Add 10 minutes of mobility or easy walking to support circulation and mood.",
-			},
-		}
-	case score >= 35:
-		return ScoreTier{
-			Key:     "light",
-			Label:   "Light Activity & De-Stress",
-			Summary: "Fatigue, sleep debt, or stress is noticeable right now—dialing back intensity will pay off.",
-			Suggestions: []string{
-				"Swap hard workouts for light active recovery (easy walk, gentle stretching, or breathwork).",
-				"Prioritize an earlier bedtime, steady hydration, and nourishing meals.",
-				"Carve out screen-free decompression time to help lower mental load.",
-			},
-		}
-	default:
-		return ScoreTier{
-			Key:     "rest",
-			Label:   "Prioritize Rest & Recovery",
-			Summary: "Your body and mind are signaling a strong need for genuine rest and restoration today.",
-			Suggestions: []string{
-				"Take a full rest day from intense training and focus on sleep and low-stress routines.",
-				"Give yourself permission to step back from non-essential demands and recharge.",
-				"If persistent fatigue, pain, sleep issues, or stress continue, consider speaking with a doctor or qualified healthcare professional.",
-			},
+func (e *Engine) classifyTier(score int) ScoreTier {
+	for _, tier := range e.config.Tiers {
+		if score >= tier.MinScore {
+			return tier
 		}
 	}
+	return e.config.Tiers[len(e.config.Tiers)-1]
 }
 
 func newResultID() string {

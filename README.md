@@ -10,8 +10,7 @@ An adaptive **Training, Sleep, Feelings & Stress Recovery Check-In** web applica
   - Example branch: *"Did you do a workout today?"* → **Yes** asks *"How would you rate your workout from 1–10?"* before rejoining *"How long did you sleep last night?"*; **No** skips directly to sleep duration.
   - Normalized **0–100 Recovery Score** with tier classification and per-pillar breakdowns.
 - **Generic Encrypted Object Storage (`internal/storage`)**:
-  - `ObjectStorer` interface (`Upload`, `Download`, `Delete`, `List`) implemented by `S3ObjectStorer`, `LocalObjectStorer`, and `MemoryObjectStorer`.
-  - `EncryptedObjectStorer` decorator applies transparent **AES-256-GCM** encryption/decryption using keys loaded from **AWS Secrets Manager** (`SecretsManagerProvider`).
+  - `ObjectStorer` interface (`Upload`, `Download`, `Delete`, `List`) implemented by `S3ObjectStorer`, `LocalObjectStorer`, and `MemoryObjectStorer`, each supporting optional transparent **AES-256-GCM** encryption/decryption using keys loaded from **AWS Secrets Manager** (`SecretsManagerProvider`).
   - `ResultRepository` stores completed quiz results under `users/{userId}/results/{timestamp}_{id}.json`.
 - **Client-Side Draft Persistence (`web/`)**:
   - React + TypeScript (Vite) frontend persists mid-session answers in `localStorage` (avoiding mid-quiz S3 writes) and fetches/displays each user's previous check-ins from S3.

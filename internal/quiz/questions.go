@@ -3,6 +3,7 @@ package quiz
 import (
 	_ "embed"
 	"fmt"
+	"sort"
 
 	"gopkg.in/yaml.v3"
 
@@ -23,6 +24,12 @@ func LoadConfigFromYAML(data []byte) (*Config, error) {
 	if cfg.StartQuestionID == "" || len(cfg.Questions) == 0 {
 		return nil, fmt.Errorf("%w: missing startQuestionId or questions", apperrors.ErrInvalidQuizConfig)
 	}
+	if len(cfg.Tiers) == 0 {
+		return nil, fmt.Errorf("%w: missing tiers", apperrors.ErrInvalidQuizConfig)
+	}
+	sort.Slice(cfg.Tiers, func(i, j int) bool {
+		return cfg.Tiers[i].MinScore > cfg.Tiers[j].MinScore
+	})
 	if cfg.CoreQuestionCount <= 0 {
 		cfg.CoreQuestionCount = CoreQuizLength
 	}

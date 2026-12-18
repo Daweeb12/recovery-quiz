@@ -43,12 +43,13 @@ type Question struct {
 
 // Config mirrors the quiz.yaml schema.
 type Config struct {
-	Title             string     `yaml:"title"`
-	Description       string     `yaml:"description"`
-	CoreQuestionCount int        `yaml:"coreQuestionCount"`
-	StartQuestionID   string     `yaml:"startQuestionId"`
-	Disclaimer        string     `yaml:"disclaimer"`
-	Questions         []Question `yaml:"questions"`
+	Title             string      `yaml:"title"`
+	Description       string      `yaml:"description"`
+	CoreQuestionCount int         `yaml:"coreQuestionCount"`
+	StartQuestionID   string      `yaml:"startQuestionId"`
+	Disclaimer        string      `yaml:"disclaimer"`
+	Tiers             []ScoreTier `yaml:"tiers"`
+	Questions         []Question  `yaml:"questions"`
 }
 
 // QuizDefinition is returned by GET /api/quiz for the frontend.
@@ -82,10 +83,11 @@ type AnsweredItem struct {
 
 // ScoreTier summarizes the 0-100 recovery score into an actionable wellness band.
 type ScoreTier struct {
-	Key         string   `json:"key"`
-	Label       string   `json:"label"`
-	Summary     string   `json:"summary"`
-	Suggestions []string `json:"suggestions"`
+	Key         string   `json:"key" yaml:"key"`
+	MinScore    int      `json:"-" yaml:"minScore"`
+	Label       string   `json:"label" yaml:"label"`
+	Summary     string   `json:"summary" yaml:"summary"`
+	Suggestions []string `json:"suggestions" yaml:"suggestions"`
 }
 
 // QuizResult is the authoritative scored submission saved to S3.

@@ -15,7 +15,7 @@ import (
 var validUserIDPattern = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,64}$`)
 
 // ObjectStorer is a generic object storage interface for uploading, downloading,
-// deleting, and listing files/objects (e.g., S3, local disk, in-memory, or encrypted wrappers).
+// deleting, and listing files/objects (e.g., S3, local disk, or in-memory).
 // The optional variadic bool on Upload/Download controls whether payload encryption/decryption is applied.
 type ObjectStorer interface {
 	Mode() string

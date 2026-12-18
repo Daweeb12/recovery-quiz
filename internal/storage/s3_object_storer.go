@@ -22,27 +22,48 @@ type S3API interface {
 	ListObjectsV2(ctx context.Context, params *s3.ListObjectsV2Input, optFns ...func(*s3.Options)) (*s3.ListObjectsV2Output, error)
 }
 
-// S3ObjectStorer implements ObjectStorer against an Amazon S3 bucket.
+// S3ObjectStorer implements ObjectStorer against an Amazon S3 bucket,
+// with optional transparent AES-256-GCM payload encryption.
 type S3ObjectStorer struct {
-	client S3API
-	bucket string
+	client    S3API
+	bucket    string
+	encryptor Encryptor
 }
 
 // NewS3ObjectStorer constructs a generic S3 ObjectStorer for the given bucket.
-func NewS3ObjectStorer(client S3API, bucket string) *S3ObjectStorer {
+// An optional Encryptor may be provided to enable application-level payload encryption.
+func NewS3ObjectStorer(client S3API, bucket string, encryptor ...Encryptor) *S3ObjectStorer {
+	var enc Encryptor
+	if len(encryptor) > 0 {
+		enc = encryptor[0]
+	}
 	return &S3ObjectStorer{
-		client: client,
-		bucket: bucket,
+		client:    client,
+		bucket:    bucket,
+		encryptor: enc,
 	}
 }
 
 func (s *S3ObjectStorer) Mode() string {
+	if s.encryptor != nil {
+		return "s3+encrypted"
+	}
 	return "s3"
 }
 
-func (s *S3ObjectStorer) Upload(ctx context.Context, key string, data []byte, contentType string, _ ...bool) error {
+func (s *S3ObjectStorer) Upload(ctx context.Context, key string, data []byte, contentType string, isEncrypted ...bool) error {
 	if err := ValidateObjectKey(key); err != nil {
 		return err
+	}
+
+	payload := data
+	if shouldUseCrypto(s.encryptor, isEncrypted...) {
+		encrypted, err := s.encryptor.Encrypt(data)
+		if err != nil {
+			return err
+		}
+		payload = encrypted
+		contentType = "application/octet-stream"
 	}
 	if contentType == "" {
 		contentType = "application/octet-stream"
@@ -51,7 +72,7 @@ func (s *S3ObjectStorer) Upload(ctx context.Context, key string, data []byte, co
 	_, err := s.client.PutObject(ctx, &s3.PutObjectInput{
 		Bucket:               aws.String(s.bucket),
 		Key:                  aws.String(key),
-		Body:                 bytes.NewReader(data),
+		Body:                 bytes.NewReader(payload),
 		ContentType:          aws.String(contentType),
 		ServerSideEncryption: types.ServerSideEncryptionAes256,
 	})
@@ -61,7 +82,7 @@ func (s *S3ObjectStorer) Upload(ctx context.Context, key string, data []byte, co
 	return nil
 }
 
-func (s *S3ObjectStorer) Download(ctx context.Context, key string, _ ...bool) ([]byte, error) {
+func (s *S3ObjectStorer) Download(ctx context.Context, key string, isEncrypted ...bool) ([]byte, error) {
 	if err := ValidateObjectKey(key); err != nil {
 		return nil, err
 	}
@@ -82,6 +103,9 @@ func (s *S3ObjectStorer) Download(ctx context.Context, key string, _ ...bool) ([
 	data, err := io.ReadAll(out.Body)
 	if err != nil {
 		return nil, fmt.Errorf("s3 read %s: %w", key, err)
+	}
+	if shouldUseCrypto(s.encryptor, isEncrypted...) {
+		return s.encryptor.Decrypt(data)
 	}
 	return data, nil
 }

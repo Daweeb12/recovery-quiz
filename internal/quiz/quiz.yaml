@@ -4,6 +4,40 @@ coreQuestionCount: 8
 startQuestionId: "q_workout_done"
 disclaimer: "Disclaimer: This recovery check-in is for general informational and self-reflection purposes only. It is NOT medical or doctor's advice, diagnosis, or treatment. Always consult a qualified healthcare professional or physician regarding any physical pain, injury, persistent fatigue, sleep disorder, or mental health concern."
 
+tiers:
+  - key: primed
+    minScore: 80
+    label: "Primed to Train"
+    summary: "Your training readiness, sleep, mood, and stress signals all point to strong recovery today."
+    suggestions:
+      - "Great day for higher-intensity training, skill work, or progressive overload."
+      - "Keep up your sleep consistency, hydration, and post-session cooldown to sustain momentum."
+      - "Check back in after heavy blocks to catch early fatigue before it builds up."
+  - key: steady
+    minScore: 60
+    label: "Steady Recovery"
+    summary: "You're in a solid middle zone—capable of productive training with mindful pacing."
+    suggestions:
+      - "Favor moderate, controlled sessions and pay close attention to your warm-up."
+      - "Protect tonight's sleep window and keep stress-management breaks on your calendar."
+      - "Add 10 minutes of mobility or easy walking to support circulation and mood."
+  - key: light
+    minScore: 35
+    label: "Light Activity & De-Stress"
+    summary: "Fatigue, sleep debt, or stress is noticeable right now—dialing back intensity will pay off."
+    suggestions:
+      - "Swap hard workouts for light active recovery (easy walk, gentle stretching, or breathwork)."
+      - "Prioritize an earlier bedtime, steady hydration, and nourishing meals."
+      - "Carve out screen-free decompression time to help lower mental load."
+  - key: rest
+    minScore: 0
+    label: "Prioritize Rest & Recovery"
+    summary: "Your body and mind are signaling a strong need for genuine rest and restoration today."
+    suggestions:
+      - "Take a full rest day from intense training and focus on sleep and low-stress routines."
+      - "Give yourself permission to step back from non-essential demands and recharge."
+      - "If persistent fatigue, pain, sleep issues, or stress continue, consider speaking with a doctor or qualified healthcare professional."
+
 questions:
   # Core 1: Training — Gate to conditional workout rating
   - id: q_workout_done

@@ -13,9 +13,9 @@ import (
 )
 
 func newTestHandler() *Handler {
-	mem := storage.NewMemoryObjectStorer()
 	enc, _ := storage.NewAESGCMEncryptorFromBase64("api-test-key")
-	repo := storage.NewResultRepository(storage.NewEncryptedObjectStorer(mem, enc))
+	mem := storage.NewMemoryObjectStorer(enc)
+	repo := storage.NewResultRepository(mem)
 	return NewHandler(quiz.NewEngine(), repo)
 }
 

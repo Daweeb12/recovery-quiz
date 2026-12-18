@@ -162,3 +162,50 @@ func TestEvaluateRejectsInvalidEdge(t *testing.T) {
 		t.Fatalf("expected ErrUnexpectedQuestion, got %v", err)
 	}
 }
+
+func TestClassifyTierFromYAML(t *testing.T) {
+	eng := NewEngine()
+
+	cases := []struct {
+		score   int
+		wantKey string
+	}{
+		{100, "primed"},
+		{80, "primed"},
+		{79, "steady"},
+		{60, "steady"},
+		{59, "light"},
+		{35, "light"},
+		{34, "rest"},
+		{0, "rest"},
+	}
+
+	for _, tc := range cases {
+		tier := eng.classifyTier(tc.score)
+		if tier.Key != tc.wantKey {
+			t.Errorf("score %d: expected tier %q, got %q", tc.score, tc.wantKey, tier.Key)
+		}
+		if len(tier.Suggestions) == 0 {
+			t.Errorf("score %d (tier %q): expected non-empty suggestions from YAML", tc.score, tier.Key)
+		}
+	}
+}
+
+func TestLoadConfigRejectsMissingTiers(t *testing.T) {
+	yamlWithoutTiers := []byte(`
+startQuestionId: q1
+questions:
+  - id: q1
+    category: training
+    prompt: "Test?"
+    options:
+      - id: a
+        label: "A"
+        points: 10
+        nextQuestionId: ""
+`)
+	_, err := NewEngineFromYAML(yamlWithoutTiers)
+	if !errors.Is(err, apperrors.ErrInvalidQuizConfig) {
+		t.Fatalf("expected ErrInvalidQuizConfig when tiers are missing, got %v", err)
+	}
+}

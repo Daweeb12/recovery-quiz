@@ -1,0 +1,22 @@
+# Go build & local dev outputs
+/build/
+/data/
+*.exe
+*.test
+*.out
+
+# Frontend dependencies & compiled bundle
+/web/node_modules/
+/web/dist/
+
+# Terraform state & providers
+/terraform/.terraform/
+/terraform/.terraform.lock.hcl
+/terraform/*.tfstate
+/terraform/*.tfstate.*
+/terraform/*.tfvars
+
+# OS / Editor
+.DS_Store
+.idea/
+.vscode/

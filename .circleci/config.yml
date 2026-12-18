@@ -1,0 +1,144 @@
+version: 2.1
+
+jobs:
+  test-backend:
+    docker:
+      - image: cimg/go:1.26
+    steps:
+      - checkout
+      - restore_cache:
+          keys:
+            - go-mod-v1-{{ checksum "go.sum" }}
+            - go-mod-v1-
+      - run:
+          name: Download Go modules
+          command: go mod download
+      - save_cache:
+          key: go-mod-v1-{{ checksum "go.sum" }}
+          paths:
+            - /home/circleci/go/pkg/mod
+      - run:
+          name: Go lint & vet
+          command: make lint-go
+      - run:
+          name: Run Go tests with race detector
+          command: go test -v -race ./...
+
+  lint-backend:
+    docker:
+      - image: golangci/golangci-lint:latest
+    steps:
+      - checkout
+      - restore_cache:
+          keys:
+            - go-mod-v1-{{ checksum "go.sum" }}
+            - go-mod-v1-
+      - run:
+          name: Run golangci-lint
+          command: golangci-lint run
+
+  test-frontend:
+    docker:
+      - image: cimg/node:lts
+    working_directory: ~/project/web
+    steps:
+      - checkout:
+          path: ~/project
+      - restore_cache:
+          keys:
+            - npm-v1-{{ checksum "package-lock.json" }}
+            - npm-v1-
+      - run:
+          name: Install frontend dependencies
+          command: npm ci
+      - save_cache:
+          key: npm-v1-{{ checksum "package-lock.json" }}
+          paths:
+            - ~/.npm
+      - run:
+          name: Lint frontend (ESLint)
+          command: npm run lint
+      - run:
+          name: Typecheck and build frontend
+          command: npm run build
+
+  build-lambda:
+    docker:
+      - image: cimg/go:1.26
+    steps:
+      - checkout
+      - restore_cache:
+          keys:
+            - go-mod-v1-{{ checksum "go.sum" }}
+            - go-mod-v1-
+      - run:
+          name: Build AWS Lambda deployment package
+          command: |
+            mkdir -p build
+            GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -tags lambda.norpc -o build/bootstrap .
+            cd build && zip -q function.zip bootstrap
+            ls -lh function.zip
+      - persist_to_workspace:
+          root: .
+          paths:
+            - build/function.zip
+      - store_artifacts:
+          path: build/function.zip
+          destination: lambda/function.zip
+
+  terraform-validate:
+    docker:
+      - image: hashicorp/terraform:1.10
+    steps:
+      - checkout
+      - attach_workspace:
+          at: .
+      - run:
+          name: Check Terraform formatting
+          command: terraform -chdir=terraform fmt -check -recursive
+      - run:
+          name: Validate Terraform configuration
+          command: |
+            terraform -chdir=terraform init -backend=false
+            terraform -chdir=terraform validate
+
+  deploy-aws:
+    docker:
+      - image: hashicorp/terraform:1.10
+    steps:
+      - checkout
+      - attach_workspace:
+          at: .
+      - run:
+          name: Terraform init & apply
+          command: |
+            terraform -chdir=terraform init
+            terraform -chdir=terraform apply -auto-approve
+
+workflows:
+  ci-and-deploy:
+    jobs:
+      - lint-backend
+      - test-backend
+      - test-frontend
+      - build-lambda:
+          requires:
+            - lint-backend
+            - test-backend
+      - terraform-validate:
+          requires:
+            - build-lambda
+      - approve-deploy:
+          type: approval
+          requires:
+            - test-frontend
+            - terraform-validate
+          filters:
+            branches:
+              only: main
+      - deploy-aws:
+          requires:
+            - approve-deploy
+          filters:
+            branches:
+              only: main

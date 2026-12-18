@@ -1,0 +1,190 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"log"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	awsconfig "github.com/aws/aws-sdk-go-v2/config"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/aws/aws-sdk-go-v2/service/secretsmanager"
+
+	"recovery-quiz/internal/api"
+	"recovery-quiz/internal/quiz"
+	"recovery-quiz/internal/storage"
+)
+
+// Config holds local server settings populated from CLI flags and environment variables.
+type Config struct {
+	Addr                  string        `json:"addr"`
+	ReadTimeout           time.Duration `json:"readTimeout"`
+	WriteTimeout          time.Duration `json:"writeTimeout"`
+	IdleTimeout           time.Duration `json:"idleTimeout"`
+	S3Bucket              string        `json:"s3Bucket"`
+	DataDir               string        `json:"dataDir"`
+	EncryptionKeySecretID string        `json:"encryptionKeySecretId"`
+	LocalEncryptionKey    string        `json:"localEncryptionKey"`
+	QuizYAMLPath          string        `json:"quizYamlPath"`
+	AllowedOrigin         string        `json:"allowedOrigin"`
+}
+
+var (
+	flagAddr                  = flag.String("addr", "", "HTTP listen address (default :8080 or ADDR)")
+	flagReadTimeout           = flag.Duration("read-timeout", 0, "HTTP server read timeout (default 10s)")
+	flagWriteTimeout          = flag.Duration("write-timeout", 0, "HTTP server write timeout (default 15s)")
+	flagIdleTimeout           = flag.Duration("idle-timeout", 0, "HTTP server idle timeout (default 60s)")
+	flagS3Bucket              = flag.String("s3-bucket", "", "S3 bucket name (or S3_BUCKET; empty uses local storage)")
+	flagDataDir               = flag.String("data-dir", "", "Local storage directory (default ./data or DATA_DIR)")
+	flagEncryptionKeySecretID = flag.String("encryption-key-secret-id", "", "AWS Secrets Manager secret ID/ARN (or ENCRYPTION_KEY_SECRET_ID)")
+	flagLocalEncryptionKey    = flag.String("local-encryption-key", "", "Local AES-256 key/passphrase (or LOCAL_ENCRYPTION_KEY)")
+	flagQuizYAMLPath          = flag.String("quiz-yaml", "", "Optional path to external quiz.yaml (or QUIZ_YAML_PATH)")
+	flagAllowedOrigin         = flag.String("allowed-origin", "", "CORS Access-Control-Allow-Origin (default * or ALLOWED_ORIGIN)")
+)
+
+func loadConfig() Config {
+	flag.Parse()
+
+	cfg := Config{
+		Addr:                  resolveString(*flagAddr, "ADDR", ":8080"),
+		ReadTimeout:           resolveDuration(*flagReadTimeout, "READ_TIMEOUT", 10*time.Second),
+		WriteTimeout:          resolveDuration(*flagWriteTimeout, "WRITE_TIMEOUT", 15*time.Second),
+		IdleTimeout:           resolveDuration(*flagIdleTimeout, "IDLE_TIMEOUT", 60*time.Second),
+		S3Bucket:              resolveString(*flagS3Bucket, "S3_BUCKET", ""),
+		DataDir:               resolveString(*flagDataDir, "DATA_DIR", "./data"),
+		EncryptionKeySecretID: resolveString(*flagEncryptionKeySecretID, "ENCRYPTION_KEY_SECRET_ID", ""),
+		LocalEncryptionKey:    resolveString(*flagLocalEncryptionKey, "LOCAL_ENCRYPTION_KEY", ""),
+		QuizYAMLPath:          resolveString(*flagQuizYAMLPath, "QUIZ_YAML_PATH", ""),
+		AllowedOrigin:         resolveString(*flagAllowedOrigin, "ALLOWED_ORIGIN", "*"),
+	}
+	return cfg
+}
+
+func resolveString(flagVal, envKey, fallback string) string {
+	if flagVal != "" {
+		return flagVal
+	}
+	if envVal := os.Getenv(envKey); envVal != "" {
+		return envVal
+	}
+	return fallback
+}
+
+func resolveDuration(flagVal time.Duration, envKey string, fallback time.Duration) time.Duration {
+	if flagVal > 0 {
+		return flagVal
+	}
+	if envVal := os.Getenv(envKey); envVal != "" {
+		if d, err := time.ParseDuration(envVal); err == nil && d > 0 {
+			return d
+		}
+	}
+	return fallback
+}
+
+func main() {
+	cfg := loadConfig()
+
+	if err := run(context.Background(), cfg); err != nil {
+		log.Fatalf("server error: %v", err)
+	}
+}
+
+func run(ctx context.Context, cfg Config) error {
+	if cfg.AllowedOrigin != "" {
+		_ = os.Setenv("ALLOWED_ORIGIN", cfg.AllowedOrigin)
+	}
+
+	objects, err := buildObjectStorer(ctx, cfg)
+	if err != nil {
+		return err
+	}
+
+	engine, err := buildQuizEngine(cfg)
+	if err != nil {
+		return err
+	}
+
+	handler := api.NewHandler(
+		engine,
+		storage.NewResultRepository(objects),
+	)
+
+	srv := &http.Server{
+		Addr:         cfg.Addr,
+		Handler:      handler,
+		ReadTimeout:  cfg.ReadTimeout,
+		WriteTimeout: cfg.WriteTimeout,
+		IdleTimeout:  cfg.IdleTimeout,
+	}
+
+	errCh := make(chan error, 1)
+	go func() {
+		log.Printf(
+			"Recovery Quiz local API listening on http://localhost%s (storage=%s, allowedOrigin=%s)",
+			cfg.Addr, objects.Mode(), cfg.AllowedOrigin,
+		)
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			errCh <- err
+		}
+		close(errCh)
+	}()
+
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
+
+	select {
+	case err := <-errCh:
+		return err
+	case sig := <-sigCh:
+		log.Printf("received %s, shutting down...", sig)
+		shutdownCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		return srv.Shutdown(shutdownCtx)
+	}
+}
+
+func buildObjectStorer(ctx context.Context, cfg Config) (storage.ObjectStorer, error) {
+	if cfg.S3Bucket != "" {
+		awsCfg, err := awsconfig.LoadDefaultConfig(ctx)
+		if err != nil {
+			return nil, err
+		}
+		var objects storage.ObjectStorer = storage.NewS3ObjectStorer(s3.NewFromConfig(awsCfg), cfg.S3Bucket)
+		if cfg.EncryptionKeySecretID != "" {
+			smProvider := storage.NewSecretsManagerProvider(secretsmanager.NewFromConfig(awsCfg))
+			enc, err := storage.NewEncryptorFromSecretsManager(ctx, smProvider, cfg.EncryptionKeySecretID)
+			if err != nil {
+				return nil, err
+			}
+			objects = storage.NewEncryptedObjectStorer(objects, enc)
+		}
+		return objects, nil
+	}
+
+	var objects storage.ObjectStorer = storage.NewLocalObjectStorer(cfg.DataDir)
+	if cfg.LocalEncryptionKey != "" {
+		enc, err := storage.NewAESGCMEncryptorFromBase64(cfg.LocalEncryptionKey)
+		if err != nil {
+			return nil, err
+		}
+		objects = storage.NewEncryptedObjectStorer(objects, enc)
+	}
+	return objects, nil
+}
+
+func buildQuizEngine(cfg Config) (*quiz.Engine, error) {
+	if cfg.QuizYAMLPath != "" {
+		data, err := os.ReadFile(cfg.QuizYAMLPath)
+		if err != nil {
+			return nil, err
+		}
+		return quiz.NewEngineFromYAML(data)
+	}
+	return quiz.NewEngine(), nil
+}

@@ -107,7 +107,7 @@ func TestLambdaSubmitAndListUserHistory(t *testing.T) {
 	ctx := context.Background()
 
 	userID := "550e8400-e29b-41d4-a716-446655440000"
-	body, _ := json.Marshal(submitRequest{
+	body, _ := json.Marshal(SubmitRequest{
 		Answers: []quiz.Answer{
 			{QuestionID: "q_workout_done", OptionID: "yes"},
 			{QuestionID: "q_workout_rating", OptionID: "rating_9"},

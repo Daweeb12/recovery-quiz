@@ -1,0 +1,262 @@
+basePath: /
+definitions:
+  api.ErrorResponse:
+    properties:
+      error:
+        example: 'invalid userId: must be 1-64 alphanumeric, hyphen, or underscore
+          characters'
+        type: string
+    type: object
+  api.HealthResponse:
+    properties:
+      status:
+        example: ok
+        type: string
+      storageMode:
+        example: dynamodb+encrypted
+        type: string
+    type: object
+  api.ResultsListResponse:
+    properties:
+      count:
+        example: 1
+        type: integer
+      disclaimer:
+        type: string
+      results:
+        items:
+          $ref: '#/definitions/quiz.QuizResult'
+        type: array
+      userId:
+        example: 550e8400-e29b-41d4-a716-446655440000
+        type: string
+    type: object
+  api.SubmitRequest:
+    properties:
+      answers:
+        items:
+          $ref: '#/definitions/quiz.Answer'
+        type: array
+    type: object
+  quiz.Answer:
+    properties:
+      optionId:
+        type: string
+      questionId:
+        type: string
+    type: object
+  quiz.AnsweredItem:
+    properties:
+      category:
+        $ref: '#/definitions/quiz.Category'
+      maxPoints:
+        type: number
+      optionId:
+        type: string
+      optionLabel:
+        type: string
+      order:
+        type: integer
+      points:
+        type: number
+      prompt:
+        type: string
+      questionId:
+        type: string
+    type: object
+  quiz.Category:
+    enum:
+    - training
+    - sleep
+    - feelings
+    - stress
+    type: string
+    x-enum-varnames:
+    - CategoryTraining
+    - CategorySleep
+    - CategoryFeelings
+    - CategoryStress
+  quiz.Option:
+    properties:
+      description:
+        type: string
+      id:
+        type: string
+      label:
+        type: string
+      nextQuestionId:
+        type: string
+    type: object
+  quiz.Question:
+    properties:
+      category:
+        $ref: '#/definitions/quiz.Category'
+      id:
+        type: string
+      isConditional:
+        type: boolean
+      options:
+        items:
+          $ref: '#/definitions/quiz.Option'
+        type: array
+      prompt:
+        type: string
+    type: object
+  quiz.QuizDefinition:
+    properties:
+      coreQuestionCount:
+        type: integer
+      description:
+        type: string
+      disclaimer:
+        type: string
+      questions:
+        additionalProperties:
+          $ref: '#/definitions/quiz.Question'
+        type: object
+      startQuestionId:
+        type: string
+      title:
+        type: string
+      totalQuestionBank:
+        type: integer
+    type: object
+  quiz.QuizResult:
+    properties:
+      answers:
+        items:
+          $ref: '#/definitions/quiz.AnsweredItem'
+        type: array
+      categoryScores:
+        additionalProperties:
+          type: integer
+        type: object
+      completedAt:
+        type: string
+      disclaimer:
+        type: string
+      id:
+        type: string
+      questionsTaken:
+        type: integer
+      score:
+        type: integer
+      tier:
+        $ref: '#/definitions/quiz.ScoreTier'
+      userId:
+        type: string
+    type: object
+  quiz.ScoreTier:
+    properties:
+      key:
+        type: string
+      label:
+        type: string
+      suggestions:
+        items:
+          type: string
+        type: array
+      summary:
+        type: string
+    type: object
+info:
+  contact: {}
+  description: Adaptive Training, Sleep, Feelings & Stress Recovery Check-In API backed
+    by AWS Lambda and DynamoDB.
+  title: Recovery Quiz API
+  version: "1.0"
+paths:
+  /api/health:
+    get:
+      description: Returns service health status and the active storage mode.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/api.HealthResponse'
+      summary: Health check
+      tags:
+      - health
+  /api/quiz:
+    get:
+      description: Returns the full adaptive DAG quiz structure, questions, options,
+        and disclaimer.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/quiz.QuizDefinition'
+      summary: Get quiz definition
+      tags:
+      - quiz
+  /api/users/{userId}/results:
+    get:
+      description: Returns a user's saved recovery check-ins ordered newest first.
+      parameters:
+      - description: User ID (1-64 alphanumeric, hyphen, or underscore characters)
+        in: path
+        name: userId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/api.ResultsListResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      summary: List user recovery results
+      tags:
+      - results
+  /api/users/{userId}/submit:
+    post:
+      consumes:
+      - application/json
+      description: Validates an ordered DAG answer path, computes the 0-100 recovery
+        score and pillar breakdown, and saves the result to DynamoDB.
+      parameters:
+      - description: User ID (1-64 alphanumeric, hyphen, or underscore characters)
+        in: path
+        name: userId
+        required: true
+        type: string
+      - description: Ordered list of quiz answers
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/api.SubmitRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/quiz.QuizResult'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      summary: Submit quiz answers
+      tags:
+      - results
+schemes:
+- http
+- https
+swagger: "2.0"

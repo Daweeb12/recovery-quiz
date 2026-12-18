@@ -1,3 +1,8 @@
+// @title           Recovery Quiz API
+// @version         1.0
+// @description     Adaptive Training, Sleep, Feelings & Stress Recovery Check-In API backed by AWS Lambda and DynamoDB.
+// @BasePath        /
+// @schemes         http https
 package api
 
 import (
@@ -22,6 +27,30 @@ type Handler struct {
 	engine        *quiz.Engine
 	store         *storage.ResultRepository
 	allowedOrigin string
+}
+
+// HealthResponse is returned by GET /api/health.
+type HealthResponse struct {
+	Status      string `json:"status" example:"ok"`
+	StorageMode string `json:"storageMode" example:"dynamodb+encrypted"`
+}
+
+// SubmitRequest is the JSON request body for POST /api/users/{userId}/submit.
+type SubmitRequest struct {
+	Answers []quiz.Answer `json:"answers"`
+}
+
+// ResultsListResponse is returned by GET /api/users/{userId}/results.
+type ResultsListResponse struct {
+	UserID     string            `json:"userId" example:"550e8400-e29b-41d4-a716-446655440000"`
+	Count      int               `json:"count" example:"1"`
+	Results    []quiz.QuizResult `json:"results"`
+	Disclaimer string            `json:"disclaimer"`
+}
+
+// ErrorResponse is returned for 4xx and 5xx API errors.
+type ErrorResponse struct {
+	Error string `json:"error" example:"invalid userId: must be 1-64 alphanumeric, hyphen, or underscore characters"`
 }
 
 // NewHandler constructs the native Lambda API handler.
@@ -54,13 +83,10 @@ func (h *Handler) HandleLambda(ctx context.Context, req events.APIGatewayV2HTTPR
 
 	switch {
 	case method == http.MethodGet && (reqPath == "/" || reqPath == "" || reqPath == "/api/quiz"):
-		return h.jsonResponse(http.StatusOK, h.engine.Definition()), nil
+		return h.handleGetQuiz(), nil
 
 	case method == http.MethodGet && reqPath == "/api/health":
-		return h.jsonResponse(http.StatusOK, map[string]any{
-			"status":      "ok",
-			"storageMode": h.store.Mode(),
-		}), nil
+		return h.handleHealth(), nil
 
 	case method == http.MethodPost && strings.HasPrefix(reqPath, "/api/users/") && strings.HasSuffix(reqPath, "/submit"):
 		userID := extractUserID(reqPath, "/submit")
@@ -71,8 +97,8 @@ func (h *Handler) HandleLambda(ctx context.Context, req events.APIGatewayV2HTTPR
 		return h.handleListResults(ctx, userID), nil
 
 	default:
-		return h.jsonResponse(http.StatusNotFound, map[string]string{
-			"error": "endpoint not found",
+		return h.jsonResponse(http.StatusNotFound, ErrorResponse{
+			Error: "endpoint not found",
 		}), nil
 	}
 }
@@ -106,10 +132,43 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write([]byte(resp.Body))
 }
 
-type submitRequest struct {
-	Answers []quiz.Answer `json:"answers"`
+// handleGetQuiz godoc
+// @Summary      Get quiz definition
+// @Description  Returns the full adaptive DAG quiz structure, questions, options, and disclaimer.
+// @Tags         quiz
+// @Produce      json
+// @Success      200  {object}  quiz.QuizDefinition
+// @Router       /api/quiz [get]
+func (h *Handler) handleGetQuiz() events.APIGatewayV2HTTPResponse {
+	return h.jsonResponse(http.StatusOK, h.engine.Definition())
 }
 
+// handleHealth godoc
+// @Summary      Health check
+// @Description  Returns service health status and the active storage mode.
+// @Tags         health
+// @Produce      json
+// @Success      200  {object}  HealthResponse
+// @Router       /api/health [get]
+func (h *Handler) handleHealth() events.APIGatewayV2HTTPResponse {
+	return h.jsonResponse(http.StatusOK, HealthResponse{
+		Status:      "ok",
+		StorageMode: h.store.Mode(),
+	})
+}
+
+// handleSubmitQuiz godoc
+// @Summary      Submit quiz answers
+// @Description  Validates an ordered DAG answer path, computes the 0-100 recovery score and pillar breakdown, and saves the result to DynamoDB.
+// @Tags         results
+// @Accept       json
+// @Produce      json
+// @Param        userId  path      string         true  "User ID (1-64 alphanumeric, hyphen, or underscore characters)"
+// @Param        body    body      SubmitRequest  true  "Ordered list of quiz answers"
+// @Success      201     {object}  quiz.QuizResult
+// @Failure      400     {object}  ErrorResponse
+// @Failure      500     {object}  ErrorResponse
+// @Router       /api/users/{userId}/submit [post]
 func (h *Handler) handleSubmitQuiz(ctx context.Context, userID string, req events.APIGatewayV2HTTPRequest) events.APIGatewayV2HTTPResponse {
 	if err := storage.ValidateUserID(userID); err != nil {
 		return h.errorResponse(http.StatusBadRequest, err)
@@ -124,7 +183,7 @@ func (h *Handler) handleSubmitQuiz(ctx context.Context, userID string, req event
 		rawBody = string(decoded)
 	}
 
-	var payload submitRequest
+	var payload SubmitRequest
 	if err := json.Unmarshal([]byte(rawBody), &payload); err != nil {
 		return h.errorResponse(http.StatusBadRequest, apperrors.ErrInvalidRequestBody)
 	}
@@ -141,6 +200,16 @@ func (h *Handler) handleSubmitQuiz(ctx context.Context, userID string, req event
 	return h.jsonResponse(http.StatusCreated, result)
 }
 
+// handleListResults godoc
+// @Summary      List user recovery results
+// @Description  Returns a user's saved recovery check-ins ordered newest first.
+// @Tags         results
+// @Produce      json
+// @Param        userId  path      string  true  "User ID (1-64 alphanumeric, hyphen, or underscore characters)"
+// @Success      200     {object}  ResultsListResponse
+// @Failure      400     {object}  ErrorResponse
+// @Failure      500     {object}  ErrorResponse
+// @Router       /api/users/{userId}/results [get]
 func (h *Handler) handleListResults(ctx context.Context, userID string) events.APIGatewayV2HTTPResponse {
 	if err := storage.ValidateUserID(userID); err != nil {
 		return h.errorResponse(http.StatusBadRequest, err)
@@ -151,11 +220,11 @@ func (h *Handler) handleListResults(ctx context.Context, userID string) events.A
 		return h.errorResponse(http.StatusInternalServerError, err)
 	}
 
-	return h.jsonResponse(http.StatusOK, map[string]any{
-		"userId":     userID,
-		"count":      len(results),
-		"results":    results,
-		"disclaimer": quiz.MedicalDisclaimer,
+	return h.jsonResponse(http.StatusOK, ResultsListResponse{
+		UserID:     userID,
+		Count:      len(results),
+		Results:    results,
+		Disclaimer: h.engine.Definition().Disclaimer,
 	})
 }
 
@@ -195,7 +264,7 @@ func (h *Handler) errorResponse(status int, err error) events.APIGatewayV2HTTPRe
 		errors.Is(err, apperrors.ErrPathNotTerminated) {
 		status = http.StatusBadRequest
 	}
-	return h.jsonResponse(status, map[string]string{
-		"error": err.Error(),
+	return h.jsonResponse(status, ErrorResponse{
+		Error: err.Error(),
 	})
 }

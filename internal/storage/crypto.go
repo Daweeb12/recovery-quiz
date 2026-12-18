@@ -68,13 +68,3 @@ func (e *AESGCMEncryptor) Decrypt(ciphertext []byte) ([]byte, error) {
 	}
 	return plaintext, nil
 }
-
-func shouldUseCrypto(enc *AESGCMEncryptor, opts ...bool) bool {
-	if enc == nil {
-		return false
-	}
-	if len(opts) > 0 {
-		return opts[0]
-	}
-	return true
-}

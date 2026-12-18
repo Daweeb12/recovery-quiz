@@ -3,9 +3,9 @@ output "api_endpoint" {
   value       = aws_apigatewayv2_api.http_api.api_endpoint
 }
 
-output "s3_bucket_name" {
-  description = "Amazon S3 bucket storing encrypted user quiz results"
-  value       = aws_s3_bucket.quiz_data.id
+output "dynamodb_table_name" {
+  description = "Amazon DynamoDB table storing encrypted user quiz results"
+  value       = aws_dynamodb_table.quiz_results.name
 }
 
 output "encryption_key_secret_arn" {

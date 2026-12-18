@@ -11,8 +11,10 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/aws/aws-sdk-go-v2/credentials"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/secretsmanager"
 
 	"recovery-quiz/internal/api"
@@ -26,8 +28,9 @@ type Config struct {
 	ReadTimeout           time.Duration `json:"readTimeout"`
 	WriteTimeout          time.Duration `json:"writeTimeout"`
 	IdleTimeout           time.Duration `json:"idleTimeout"`
-	S3Bucket              string        `json:"s3Bucket"`
-	DataDir               string        `json:"dataDir"`
+	DynamoDBTable         string        `json:"dynamodbTable"`
+	DynamoDBEndpoint      string        `json:"dynamodbEndpoint"`
+	AWSRegion             string        `json:"awsRegion"`
 	EncryptionKeySecretID string        `json:"encryptionKeySecretId"`
 	LocalEncryptionKey    string        `json:"localEncryptionKey"`
 	QuizYAMLPath          string        `json:"quizYamlPath"`
@@ -39,8 +42,9 @@ var (
 	flagReadTimeout           = flag.Duration("read-timeout", 0, "HTTP server read timeout (default 10s)")
 	flagWriteTimeout          = flag.Duration("write-timeout", 0, "HTTP server write timeout (default 15s)")
 	flagIdleTimeout           = flag.Duration("idle-timeout", 0, "HTTP server idle timeout (default 60s)")
-	flagS3Bucket              = flag.String("s3-bucket", "", "S3 bucket name (or S3_BUCKET; empty uses local storage)")
-	flagDataDir               = flag.String("data-dir", "", "Local storage directory (default ./data or DATA_DIR)")
+	flagDynamoDBTable         = flag.String("dynamodb-table", "", "DynamoDB table name (default recovery-quiz-local or DYNAMODB_TABLE)")
+	flagDynamoDBEndpoint      = flag.String("dynamodb-endpoint", "", "DynamoDB endpoint URL for DynamoDB Local (default http://localhost:8000 or DYNAMODB_ENDPOINT)")
+	flagAWSRegion             = flag.String("aws-region", "", "AWS region (default eu-central-1 or AWS_REGION)")
 	flagEncryptionKeySecretID = flag.String("encryption-key-secret-id", "", "AWS Secrets Manager secret ID/ARN (or ENCRYPTION_KEY_SECRET_ID)")
 	flagLocalEncryptionKey    = flag.String("local-encryption-key", "", "Local AES-256 key/passphrase (or LOCAL_ENCRYPTION_KEY)")
 	flagQuizYAMLPath          = flag.String("quiz-yaml", "", "Optional path to external quiz.yaml (or QUIZ_YAML_PATH)")
@@ -55,8 +59,9 @@ func loadConfig() Config {
 		ReadTimeout:           resolveDuration(*flagReadTimeout, "READ_TIMEOUT", 10*time.Second),
 		WriteTimeout:          resolveDuration(*flagWriteTimeout, "WRITE_TIMEOUT", 15*time.Second),
 		IdleTimeout:           resolveDuration(*flagIdleTimeout, "IDLE_TIMEOUT", 60*time.Second),
-		S3Bucket:              resolveString(*flagS3Bucket, "S3_BUCKET", ""),
-		DataDir:               resolveString(*flagDataDir, "DATA_DIR", "./data"),
+		DynamoDBTable:         resolveString(*flagDynamoDBTable, "DYNAMODB_TABLE", "recovery-quiz-local"),
+		DynamoDBEndpoint:      resolveEndpoint(*flagDynamoDBEndpoint, "DYNAMODB_ENDPOINT", "http://localhost:8000"),
+		AWSRegion:             resolveString(*flagAWSRegion, "AWS_REGION", "eu-central-1"),
 		EncryptionKeySecretID: resolveString(*flagEncryptionKeySecretID, "ENCRYPTION_KEY_SECRET_ID", ""),
 		LocalEncryptionKey:    resolveString(*flagLocalEncryptionKey, "LOCAL_ENCRYPTION_KEY", ""),
 		QuizYAMLPath:          resolveString(*flagQuizYAMLPath, "QUIZ_YAML_PATH", ""),
@@ -70,6 +75,17 @@ func resolveString(flagVal, envKey, fallback string) string {
 		return flagVal
 	}
 	if envVal := os.Getenv(envKey); envVal != "" {
+		return envVal
+	}
+	return fallback
+}
+
+// resolveEndpoint allows setting DYNAMODB_ENDPOINT="" explicitly to target AWS DynamoDB directly.
+func resolveEndpoint(flagVal, envKey, fallback string) string {
+	if flagVal != "" {
+		return flagVal
+	}
+	if envVal, ok := os.LookupEnv(envKey); ok {
 		return envVal
 	}
 	return fallback
@@ -100,7 +116,7 @@ func run(ctx context.Context, cfg Config) error {
 		_ = os.Setenv("ALLOWED_ORIGIN", cfg.AllowedOrigin)
 	}
 
-	objects, err := buildObjectStorer(ctx, cfg)
+	repo, err := buildResultRepository(ctx, cfg)
 	if err != nil {
 		return err
 	}
@@ -110,10 +126,7 @@ func run(ctx context.Context, cfg Config) error {
 		return err
 	}
 
-	handler := api.NewHandler(
-		engine,
-		storage.NewResultRepository(objects),
-	)
+	handler := api.NewHandler(engine, repo)
 
 	srv := &http.Server{
 		Addr:         cfg.Addr,
@@ -126,8 +139,8 @@ func run(ctx context.Context, cfg Config) error {
 	errCh := make(chan error, 1)
 	go func() {
 		log.Printf(
-			"Recovery Quiz local API listening on http://localhost%s (storage=%s, allowedOrigin=%s)",
-			cfg.Addr, objects.Mode(), cfg.AllowedOrigin,
+			"Recovery Quiz local API listening on http://localhost%s (storage=%s, table=%s, endpoint=%s, allowedOrigin=%s)",
+			cfg.Addr, repo.Mode(), cfg.DynamoDBTable, cfg.DynamoDBEndpoint, cfg.AllowedOrigin,
 		)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errCh <- err
@@ -149,31 +162,48 @@ func run(ctx context.Context, cfg Config) error {
 	}
 }
 
-func buildObjectStorer(ctx context.Context, cfg Config) (storage.ObjectStorer, error) {
-	if cfg.S3Bucket != "" {
-		awsCfg, err := awsconfig.LoadDefaultConfig(ctx)
-		if err != nil {
-			return nil, err
-		}
-		var enc *storage.AESGCMEncryptor
-		if cfg.EncryptionKeySecretID != "" {
-			enc, err = storage.NewEncryptorFromSecretsManager(ctx, secretsmanager.NewFromConfig(awsCfg), cfg.EncryptionKeySecretID)
-			if err != nil {
-				return nil, err
-			}
-		}
-		return storage.NewS3ObjectStorer(s3.NewFromConfig(awsCfg), cfg.S3Bucket, enc), nil
+func buildResultRepository(ctx context.Context, cfg Config) (*storage.ResultRepository, error) {
+	opts := []func(*awsconfig.LoadOptions) error{
+		awsconfig.WithRegion(cfg.AWSRegion),
+	}
+	if cfg.DynamoDBEndpoint != "" && os.Getenv("AWS_ACCESS_KEY_ID") == "" {
+		opts = append(opts, awsconfig.WithCredentialsProvider(
+			credentials.NewStaticCredentialsProvider("local", "local", ""),
+		))
+	}
+
+	awsCfg, err := awsconfig.LoadDefaultConfig(ctx, opts...)
+	if err != nil {
+		return nil, err
 	}
 
 	var enc *storage.AESGCMEncryptor
-	if cfg.LocalEncryptionKey != "" {
-		var err error
+	switch {
+	case cfg.EncryptionKeySecretID != "":
+		enc, err = storage.NewEncryptorFromSecretsManager(ctx, secretsmanager.NewFromConfig(awsCfg), cfg.EncryptionKeySecretID)
+		if err != nil {
+			return nil, err
+		}
+	case cfg.LocalEncryptionKey != "":
 		enc, err = storage.NewAESGCMEncryptorFromBase64(cfg.LocalEncryptionKey)
 		if err != nil {
 			return nil, err
 		}
 	}
-	return storage.NewLocalObjectStorer(cfg.DataDir, enc), nil
+
+	ddbClient := dynamodb.NewFromConfig(awsCfg, func(o *dynamodb.Options) {
+		if cfg.DynamoDBEndpoint != "" {
+			o.BaseEndpoint = aws.String(cfg.DynamoDBEndpoint)
+		}
+	})
+
+	repo := storage.NewResultRepository(ddbClient, cfg.DynamoDBTable, enc)
+	if cfg.DynamoDBEndpoint != "" {
+		if err := repo.EnsureTable(ctx); err != nil {
+			return nil, err
+		}
+	}
+	return repo, nil
 }
 
 func buildQuizEngine(cfg Config) (*quiz.Engine, error) {

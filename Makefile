@@ -1,4 +1,4 @@
-.PHONY: web lint lint-go lint-web test build-lambda dev dev-api dev-web tf-init tf-plan tf-apply tf-destroy clean
+.PHONY: web lint lint-go lint-web test build-lambda dev dev-db dev-api dev-web tf-init tf-plan tf-apply tf-destroy clean
 
 LAMBDA_ARCH ?= arm64
 
@@ -25,6 +25,9 @@ build-lambda:
 
 dev:
 	./scripts/dev.sh
+
+dev-db:
+	docker run --rm -p 8000:8000 amazon/dynamodb-local -jar DynamoDBLocal.jar -inMemory -sharedDb
 
 dev-api:
 	go run ./cmd/local

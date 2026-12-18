@@ -21,35 +21,29 @@ resource "random_id" "suffix" {
   byte_length = 4
 }
 
-# 1. Amazon S3 Bucket for encrypted user recovery quiz results
-resource "aws_s3_bucket" "quiz_data" {
-  bucket        = "${var.project_name}-${var.environment}-${random_id.suffix.hex}"
-  force_destroy = var.environment != "prod"
-}
+# 1. Amazon DynamoDB Table for encrypted user recovery quiz results
+resource "aws_dynamodb_table" "quiz_results" {
+  name         = "${var.project_name}-${var.environment}-results-${random_id.suffix.hex}"
+  billing_mode = "PAY_PER_REQUEST"
+  hash_key     = "user_id"
+  range_key    = "result_sk"
 
-resource "aws_s3_bucket_public_access_block" "quiz_data" {
-  bucket = aws_s3_bucket.quiz_data.id
-
-  block_public_acls       = true
-  block_public_policy     = true
-  ignore_public_acls      = true
-  restrict_public_buckets = true
-}
-
-resource "aws_s3_bucket_versioning" "quiz_data" {
-  bucket = aws_s3_bucket.quiz_data.id
-  versioning_configuration {
-    status = "Enabled"
+  attribute {
+    name = "user_id"
+    type = "S"
   }
-}
 
-resource "aws_s3_bucket_server_side_encryption_configuration" "quiz_data" {
-  bucket = aws_s3_bucket.quiz_data.id
+  attribute {
+    name = "result_sk"
+    type = "S"
+  }
 
-  rule {
-    apply_server_side_encryption_by_default {
-      sse_algorithm = "AES256"
-    }
+  server_side_encryption {
+    enabled = true
+  }
+
+  point_in_time_recovery {
+    enabled = var.environment == "prod"
   }
 }
 
@@ -60,7 +54,7 @@ resource "random_bytes" "encryption_key" {
 
 resource "aws_secretsmanager_secret" "encryption_key" {
   name                    = "${var.project_name}/${var.environment}/encryption-key-${random_id.suffix.hex}"
-  description             = "AES-256 encryption key for Recovery Quiz S3 object payloads"
+  description             = "AES-256 encryption key for Recovery Quiz DynamoDB item payloads"
   recovery_window_in_days = var.environment == "prod" ? 30 : 0
 }
 
@@ -92,28 +86,23 @@ resource "aws_iam_role_policy_attachment" "lambda_logs" {
   policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
 }
 
-resource "aws_iam_role_policy" "lambda_s3_and_secrets" {
-  name = "${var.project_name}-${var.environment}-s3-secrets"
+resource "aws_iam_role_policy" "lambda_dynamodb_and_secrets" {
+  name = "${var.project_name}-${var.environment}-dynamodb-secrets"
   role = aws_iam_role.lambda_exec.id
 
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [
       {
-        Sid    = "S3ObjectAccess"
+        Sid    = "DynamoDBResultsAccess"
         Effect = "Allow"
         Action = [
-          "s3:GetObject",
-          "s3:PutObject",
-          "s3:DeleteObject"
+          "dynamodb:PutItem",
+          "dynamodb:Query",
+          "dynamodb:GetItem",
+          "dynamodb:DeleteItem"
         ]
-        Resource = "${aws_s3_bucket.quiz_data.arn}/*"
-      },
-      {
-        Sid      = "S3ListBucket"
-        Effect   = "Allow"
-        Action   = ["s3:ListBucket"]
-        Resource = aws_s3_bucket.quiz_data.arn
+        Resource = aws_dynamodb_table.quiz_results.arn
       },
       {
         Sid      = "SecretsManagerReadKey"
@@ -139,7 +128,7 @@ resource "aws_lambda_function" "app" {
 
   environment {
     variables = {
-      S3_BUCKET                = aws_s3_bucket.quiz_data.id
+      DYNAMODB_TABLE           = aws_dynamodb_table.quiz_results.name
       ENCRYPTION_KEY_SECRET_ID = aws_secretsmanager_secret.encryption_key.arn
       ALLOWED_ORIGIN           = var.allowed_origin
     }

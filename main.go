@@ -7,7 +7,7 @@ import (
 
 	"github.com/aws/aws-lambda-go/lambda"
 	"github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/secretsmanager"
 
 	"recovery-quiz/internal/api"
@@ -18,9 +18,9 @@ import (
 func main() {
 	ctx := context.Background()
 
-	bucket := os.Getenv("S3_BUCKET")
-	if bucket == "" {
-		log.Fatal("S3_BUCKET environment variable is required")
+	tableName := os.Getenv("DYNAMODB_TABLE")
+	if tableName == "" {
+		log.Fatal("DYNAMODB_TABLE environment variable is required")
 	}
 
 	awsCfg, err := config.LoadDefaultConfig(ctx)
@@ -37,11 +37,11 @@ func main() {
 		}
 	}
 
-	objects := storage.NewS3ObjectStorer(s3.NewFromConfig(awsCfg), bucket, enc)
+	repo := storage.NewResultRepository(dynamodb.NewFromConfig(awsCfg), tableName, enc)
 
 	handler := api.NewHandler(
 		quiz.NewEngine(),
-		storage.NewResultRepository(objects),
+		repo,
 	)
 
 	lambda.Start(handler.HandleLambda)

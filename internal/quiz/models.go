@@ -90,7 +90,7 @@ type ScoreTier struct {
 	Suggestions []string `json:"suggestions" yaml:"suggestions"`
 }
 
-// QuizResult is the authoritative scored submission saved to S3.
+// QuizResult is the authoritative scored submission saved to DynamoDB.
 type QuizResult struct {
 	ID             string           `json:"id"`
 	UserID         string           `json:"userId"`

@@ -7,15 +7,54 @@ import (
 	"testing"
 
 	"github.com/aws/aws-lambda-go/events"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 
 	"recovery-quiz/internal/quiz"
 	"recovery-quiz/internal/storage"
 )
 
+type fakeDDB struct {
+	items map[string]map[string]types.AttributeValue
+}
+
+func (f *fakeDDB) PutItem(_ context.Context, in *dynamodb.PutItemInput, _ ...func(*dynamodb.Options)) (*dynamodb.PutItemOutput, error) {
+	pk := in.Item["user_id"].(*types.AttributeValueMemberS).Value
+	sk := in.Item["result_sk"].(*types.AttributeValueMemberS).Value
+	f.items[pk+"|"+sk] = in.Item
+	return &dynamodb.PutItemOutput{}, nil
+}
+
+func (f *fakeDDB) Query(_ context.Context, in *dynamodb.QueryInput, _ ...func(*dynamodb.Options)) (*dynamodb.QueryOutput, error) {
+	uid := in.ExpressionAttributeValues[":uid"].(*types.AttributeValueMemberS).Value
+	var out []map[string]types.AttributeValue
+	for _, item := range f.items {
+		if item["user_id"].(*types.AttributeValueMemberS).Value == uid {
+			out = append(out, item)
+		}
+	}
+	return &dynamodb.QueryOutput{Items: out}, nil
+}
+
+func (f *fakeDDB) DeleteItem(_ context.Context, in *dynamodb.DeleteItemInput, _ ...func(*dynamodb.Options)) (*dynamodb.DeleteItemOutput, error) {
+	pk := in.Key["user_id"].(*types.AttributeValueMemberS).Value
+	sk := in.Key["result_sk"].(*types.AttributeValueMemberS).Value
+	delete(f.items, pk+"|"+sk)
+	return &dynamodb.DeleteItemOutput{}, nil
+}
+
+func (f *fakeDDB) DescribeTable(_ context.Context, _ *dynamodb.DescribeTableInput, _ ...func(*dynamodb.Options)) (*dynamodb.DescribeTableOutput, error) {
+	return &dynamodb.DescribeTableOutput{}, nil
+}
+
+func (f *fakeDDB) CreateTable(_ context.Context, _ *dynamodb.CreateTableInput, _ ...func(*dynamodb.Options)) (*dynamodb.CreateTableOutput, error) {
+	return &dynamodb.CreateTableOutput{}, nil
+}
+
 func newTestHandler() *Handler {
 	enc, _ := storage.NewAESGCMEncryptorFromBase64("api-test-key")
-	mem := storage.NewMemoryObjectStorer(enc)
-	repo := storage.NewResultRepository(mem)
+	ddb := &fakeDDB{items: map[string]map[string]types.AttributeValue{}}
+	repo := storage.NewResultRepository(ddb, "test-table", enc)
 	return NewHandler(quiz.NewEngine(), repo)
 }
 

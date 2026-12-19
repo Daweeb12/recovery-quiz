@@ -135,14 +135,10 @@ workflows:
             - terraform-validate
           filters:
             branches:
-              only:
-                - main
-                - chore/test-deploy
+              only: main
       - deploy-aws:
           requires:
             - approve-deploy
           filters:
             branches:
-              only:
-                - main
-                - chore/test-deploy
+              only: main

@@ -21,4 +21,6 @@ var (
 
 	// API errors
 	ErrInvalidRequestBody = errors.New("invalid JSON request body")
+	ErrMissingSession     = errors.New("missing or invalid session token")
+	ErrForbiddenSession   = errors.New("session does not match requested userId")
 )

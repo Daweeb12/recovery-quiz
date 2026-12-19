@@ -33,6 +33,7 @@ type Config struct {
 	AWSRegion             string        `json:"awsRegion"`
 	EncryptionKeySecretID string        `json:"encryptionKeySecretId"`
 	LocalEncryptionKey    string        `json:"localEncryptionKey"`
+	SessionSecret         string        `json:"sessionSecret"`
 	QuizYAMLPath          string        `json:"quizYamlPath"`
 	AllowedOrigin         string        `json:"allowedOrigin"`
 }
@@ -47,6 +48,7 @@ var (
 	flagAWSRegion             = flag.String("aws-region", "", "AWS region (default eu-central-1 or AWS_REGION)")
 	flagEncryptionKeySecretID = flag.String("encryption-key-secret-id", "", "AWS Secrets Manager secret ID/ARN (or ENCRYPTION_KEY_SECRET_ID)")
 	flagLocalEncryptionKey    = flag.String("local-encryption-key", "", "Local AES-256 key/passphrase (or LOCAL_ENCRYPTION_KEY)")
+	flagSessionSecret         = flag.String("session-secret", "", "HMAC secret for signing session JWTs (default local-dev-session-secret or SESSION_SECRET)")
 	flagQuizYAMLPath          = flag.String("quiz-yaml", "", "Optional path to external quiz.yaml (or QUIZ_YAML_PATH)")
 	flagAllowedOrigin         = flag.String("allowed-origin", "", "CORS Access-Control-Allow-Origin (default * or ALLOWED_ORIGIN)")
 )
@@ -64,6 +66,7 @@ func loadConfig() Config {
 		AWSRegion:             resolveString(*flagAWSRegion, "AWS_REGION", "eu-central-1"),
 		EncryptionKeySecretID: resolveString(*flagEncryptionKeySecretID, "ENCRYPTION_KEY_SECRET_ID", ""),
 		LocalEncryptionKey:    resolveString(*flagLocalEncryptionKey, "LOCAL_ENCRYPTION_KEY", ""),
+		SessionSecret:         resolveString(*flagSessionSecret, "SESSION_SECRET", "local-dev-session-secret"),
 		QuizYAMLPath:          resolveString(*flagQuizYAMLPath, "QUIZ_YAML_PATH", ""),
 		AllowedOrigin:         resolveString(*flagAllowedOrigin, "ALLOWED_ORIGIN", "*"),
 	}
@@ -126,7 +129,7 @@ func run(ctx context.Context, cfg Config) error {
 		return err
 	}
 
-	handler := api.NewHandler(engine, repo)
+	handler := api.NewHandler(engine, repo, []byte(cfg.SessionSecret))
 
 	srv := &http.Server{
 		Addr:         cfg.Addr,

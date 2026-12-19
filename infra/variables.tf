@@ -11,7 +11,7 @@ variable "project_name" {
 }
 
 variable "environment" {
-  description = "Deployment environment (dev, staging, prod)"
+  description = "Deployment environment (dev)"
   type        = string
   default     = "dev"
 }
@@ -23,7 +23,7 @@ variable "lambda_architecture" {
 }
 
 variable "allowed_origin" {
-  description = "Allowed CORS origin for the frontend (e.g. https://your-app.vercel.app or *)"
+  description = "Allowed CORS origin for the frontend"
   type        = string
-  default     = "*"
+  default     = "https://recovery-quiz.vercel.app"
 }

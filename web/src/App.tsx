@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   clearDraftAnswers,
+  ensureSession,
   fetchQuizDefinition,
   fetchUserResults,
   loadDraftAnswers,
-  loadOrCreateUserId,
   saveDraftAnswers,
   submitQuizAnswers,
 } from './api';
-import type { Answer, Category, Question, QuizDefinition, QuizResult } from './types';
+import type { Answer, Category, Question, QuizDefinition, QuizResult, Session } from './types';
 
 type View = 'welcome' | 'quiz' | 'result';
 
@@ -142,7 +142,7 @@ function HistorySkeleton() {
 }
 
 export function App() {
-  const [userId] = useState<string>(() => loadOrCreateUserId());
+  const [session, setSession] = useState<Session | null>(null);
 
   const [quiz, setQuiz] = useState<QuizDefinition | null>(null);
   const [answers, setAnswers] = useState<Answer[]>([]);
@@ -159,9 +159,12 @@ export function App() {
   useEffect(() => {
     let active = true;
     setLoading(true);
-    fetchQuizDefinition()
-      .then((def) => {
-        if (active) setQuiz(def);
+    Promise.all([fetchQuizDefinition(), ensureSession()])
+      .then(([def, sess]) => {
+        if (active) {
+          setQuiz(def);
+          setSession(sess);
+        }
       })
       .catch((err: unknown) => {
         if (active) setError(err instanceof Error ? err.message : 'Unable to load quiz');
@@ -175,14 +178,15 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    if (!quiz) return;
-    setAnswers(validateDraftPrefix(quiz, loadDraftAnswers(userId)));
-  }, [quiz, userId]);
+    if (!quiz || !session) return;
+    setAnswers(validateDraftPrefix(quiz, loadDraftAnswers(session.userId)));
+  }, [quiz, session]);
 
   useEffect(() => {
+    if (!session) return;
     let active = true;
     setHistoryLoading(true);
-    fetchUserResults(userId)
+    fetchUserResults(session)
       .then((resp) => {
         if (active) setHistory(resp.results ?? []);
       })
@@ -195,7 +199,7 @@ export function App() {
     return () => {
       active = false;
     };
-  }, [userId]);
+  }, [session]);
 
   const currentQuestion: Question | null = useMemo(() => {
     if (!quiz) return null;
@@ -208,7 +212,9 @@ export function App() {
   );
 
   const handleStartFresh = () => {
-    clearDraftAnswers(userId);
+    if (session) {
+      clearDraftAnswers(session.userId);
+    }
     setAnswers([]);
     setLatestResult(null);
     setError('');
@@ -221,18 +227,18 @@ export function App() {
   };
 
   const handleSelectOption = async (question: Question, optionId: string) => {
-    if (!quiz) return;
+    if (!quiz || !session || submitting) return;
     const nextAnswers: Answer[] = [...answers, { questionId: question.id, optionId }];
     setAnswers(nextAnswers);
-    saveDraftAnswers(userId, nextAnswers);
+    saveDraftAnswers(session.userId, nextAnswers);
 
     const opt = question.options.find((o) => o.id === optionId);
     if (opt && opt.nextQuestionId === '') {
       setSubmitting(true);
       setError('');
       try {
-        const res = await submitQuizAnswers(userId, nextAnswers);
-        clearDraftAnswers(userId);
+        const res = await submitQuizAnswers(session, nextAnswers);
+        clearDraftAnswers(session.userId);
         setAnswers([]);
         setLatestResult(res);
         setHistory((prev) => [res, ...prev]);
@@ -252,17 +258,19 @@ export function App() {
     }
     const trimmed = answers.slice(0, -1);
     setAnswers(trimmed);
-    saveDraftAnswers(userId, trimmed);
+    if (session) {
+      saveDraftAnswers(session.userId, trimmed);
+    }
     setError('');
   };
 
   const handleRetrySubmit = async () => {
-    if (!isReadyToSubmit) return;
+    if (!isReadyToSubmit || !session) return;
     setSubmitting(true);
     setError('');
     try {
-      const res = await submitQuizAnswers(userId, answers);
-      clearDraftAnswers(userId);
+      const res = await submitQuizAnswers(session, answers);
+      clearDraftAnswers(session.userId);
       setAnswers([]);
       setLatestResult(res);
       setHistory((prev) => [res, ...prev]);

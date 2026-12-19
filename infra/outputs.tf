@@ -1,6 +1,6 @@
 output "api_endpoint" {
-  description = "Public HTTPS URL of the Recovery Quiz web app and API"
-  value       = aws_apigatewayv2_api.http_api.api_endpoint
+  description = "Public HTTPS Lambda Function URL of the Recovery Quiz API"
+  value       = aws_lambda_function_url.app.function_url
 }
 
 output "dynamodb_table_name" {

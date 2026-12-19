@@ -75,7 +75,7 @@ jobs:
           name: Build AWS Lambda deployment package
           command: |
             mkdir -p build
-            GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -tags lambda.norpc -o build/bootstrap .
+            GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -tags lambda.norpc -o build/bootstrap ./cmd/lambda
             cd build && zip -q function.zip bootstrap
             ls -lh function.zip
       - persist_to_workspace:
@@ -95,12 +95,12 @@ jobs:
           at: .
       - run:
           name: Check Terraform formatting
-          command: terraform -chdir=terraform fmt -check -recursive
+          command: terraform -chdir=infra fmt -check -recursive
       - run:
           name: Validate Terraform configuration
           command: |
-            terraform -chdir=terraform init -backend=false
-            terraform -chdir=terraform validate
+            terraform -chdir=infra init -backend=false
+            terraform -chdir=infra validate
 
   deploy-aws:
     docker:
@@ -112,8 +112,8 @@ jobs:
       - run:
           name: Terraform init & apply
           command: |
-            terraform -chdir=terraform init
-            terraform -chdir=terraform apply -auto-approve
+            terraform -chdir=infra init
+            terraform -chdir=infra apply -auto-approve
 
 workflows:
   ci-and-deploy:

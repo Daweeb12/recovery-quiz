@@ -11,11 +11,15 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/aws/aws-lambda-go/events"
+	"github.com/golang-jwt/jwt/v5"
+	"github.com/google/uuid"
 
 	apperrors "recovery-quiz/internal"
 	"recovery-quiz/internal/quiz"
@@ -26,7 +30,14 @@ import (
 type Handler struct {
 	engine        *quiz.Engine
 	store         *storage.ResultRepository
+	sessionSecret []byte
 	allowedOrigin string
+}
+
+// SessionResponse is returned by POST /api/session.
+type SessionResponse struct {
+	UserID string `json:"userId" example:"550e8400-e29b-41d4-a716-446655440000"`
+	Token  string `json:"token" example:"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."`
 }
 
 // HealthResponse is returned by GET /api/health.
@@ -54,14 +65,16 @@ type ErrorResponse struct {
 }
 
 // NewHandler constructs the native Lambda API handler.
-func NewHandler(engine *quiz.Engine, store *storage.ResultRepository) *Handler {
-	origin := os.Getenv("ALLOWED_ORIGIN")
-	if origin == "" {
+// Set ALLOWED_ORIGIN="" to delegate CORS headers to AWS Lambda Function URL.
+func NewHandler(engine *quiz.Engine, store *storage.ResultRepository, sessionSecret []byte) *Handler {
+	origin, ok := os.LookupEnv("ALLOWED_ORIGIN")
+	if !ok {
 		origin = "*"
 	}
 	return &Handler{
 		engine:        engine,
 		store:         store,
+		sessionSecret: sessionSecret,
 		allowedOrigin: origin,
 	}
 }
@@ -88,13 +101,16 @@ func (h *Handler) HandleLambda(ctx context.Context, req events.APIGatewayV2HTTPR
 	case method == http.MethodGet && reqPath == "/api/health":
 		return h.handleHealth(), nil
 
+	case method == http.MethodPost && reqPath == "/api/session":
+		return h.handleCreateSession(), nil
+
 	case method == http.MethodPost && strings.HasPrefix(reqPath, "/api/users/") && strings.HasSuffix(reqPath, "/submit"):
 		userID := extractUserID(reqPath, "/submit")
 		return h.handleSubmitQuiz(ctx, userID, req), nil
 
 	case method == http.MethodGet && strings.HasPrefix(reqPath, "/api/users/") && strings.HasSuffix(reqPath, "/results"):
 		userID := extractUserID(reqPath, "/results")
-		return h.handleListResults(ctx, userID), nil
+		return h.handleListResults(ctx, userID, req), nil
 
 	default:
 		return h.jsonResponse(http.StatusNotFound, ErrorResponse{
@@ -108,8 +124,16 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	bodyBytes, _ := io.ReadAll(r.Body)
 	_ = r.Body.Close()
 
+	headers := make(map[string]string, len(r.Header))
+	for k, vals := range r.Header {
+		if len(vals) > 0 {
+			headers[strings.ToLower(k)] = vals[0]
+		}
+	}
+
 	lambdaReq := events.APIGatewayV2HTTPRequest{
 		RawPath: r.URL.Path,
+		Headers: headers,
 		Body:    string(bodyBytes),
 		RequestContext: events.APIGatewayV2HTTPRequestContext{
 			HTTP: events.APIGatewayV2HTTPRequestContextHTTPDescription{
@@ -121,7 +145,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	resp, err := h.HandleLambda(r.Context(), lambdaReq)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		log.Printf("internal server error: %v", err)
+		http.Error(w, "internal server error", http.StatusInternalServerError)
 		return
 	}
 
@@ -157,21 +182,50 @@ func (h *Handler) handleHealth() events.APIGatewayV2HTTPResponse {
 	})
 }
 
+// handleCreateSession godoc
+// @Summary      Create anonymous session
+// @Description  Issues a new anonymous userId and a signed Bearer session token.
+// @Tags         session
+// @Produce      json
+// @Success      201  {object}  SessionResponse
+// @Failure      500  {object}  ErrorResponse
+// @Router       /api/session [post]
+func (h *Handler) handleCreateSession() events.APIGatewayV2HTTPResponse {
+	if len(h.sessionSecret) == 0 {
+		return h.errorResponse(http.StatusInternalServerError, errors.New("session secret not configured"))
+	}
+	userID := uuid.NewString()
+	token, err := h.signSessionToken(userID)
+	if err != nil {
+		return h.errorResponse(http.StatusInternalServerError, err)
+	}
+	return h.jsonResponse(http.StatusCreated, SessionResponse{
+		UserID: userID,
+		Token:  token,
+	})
+}
+
 // handleSubmitQuiz godoc
 // @Summary      Submit quiz answers
 // @Description  Validates an ordered DAG answer path, computes the 0-100 recovery score and pillar breakdown, and saves the result to DynamoDB.
 // @Tags         results
 // @Accept       json
 // @Produce      json
-// @Param        userId  path      string         true  "User ID (1-64 alphanumeric, hyphen, or underscore characters)"
-// @Param        body    body      SubmitRequest  true  "Ordered list of quiz answers"
-// @Success      201     {object}  quiz.QuizResult
-// @Failure      400     {object}  ErrorResponse
-// @Failure      500     {object}  ErrorResponse
+// @Param        Authorization  header    string         true  "Bearer session token"
+// @Param        userId         path      string         true  "User ID (1-64 alphanumeric, hyphen, or underscore characters)"
+// @Param        body           body      SubmitRequest  true  "Ordered list of quiz answers"
+// @Success      201            {object}  quiz.QuizResult
+// @Failure      400            {object}  ErrorResponse
+// @Failure      401            {object}  ErrorResponse
+// @Failure      403            {object}  ErrorResponse
+// @Failure      500            {object}  ErrorResponse
 // @Router       /api/users/{userId}/submit [post]
 func (h *Handler) handleSubmitQuiz(ctx context.Context, userID string, req events.APIGatewayV2HTTPRequest) events.APIGatewayV2HTTPResponse {
 	if err := storage.ValidateUserID(userID); err != nil {
 		return h.errorResponse(http.StatusBadRequest, err)
+	}
+	if err := h.authorizeUser(req, userID); err != nil {
+		return h.errorResponse(http.StatusUnauthorized, err)
 	}
 
 	rawBody := req.Body
@@ -205,14 +259,20 @@ func (h *Handler) handleSubmitQuiz(ctx context.Context, userID string, req event
 // @Description  Returns a user's saved recovery check-ins ordered newest first.
 // @Tags         results
 // @Produce      json
-// @Param        userId  path      string  true  "User ID (1-64 alphanumeric, hyphen, or underscore characters)"
-// @Success      200     {object}  ResultsListResponse
-// @Failure      400     {object}  ErrorResponse
-// @Failure      500     {object}  ErrorResponse
+// @Param        Authorization  header    string  true  "Bearer session token"
+// @Param        userId         path      string  true  "User ID (1-64 alphanumeric, hyphen, or underscore characters)"
+// @Success      200            {object}  ResultsListResponse
+// @Failure      400            {object}  ErrorResponse
+// @Failure      401            {object}  ErrorResponse
+// @Failure      403            {object}  ErrorResponse
+// @Failure      500            {object}  ErrorResponse
 // @Router       /api/users/{userId}/results [get]
-func (h *Handler) handleListResults(ctx context.Context, userID string) events.APIGatewayV2HTTPResponse {
+func (h *Handler) handleListResults(ctx context.Context, userID string, req events.APIGatewayV2HTTPRequest) events.APIGatewayV2HTTPResponse {
 	if err := storage.ValidateUserID(userID); err != nil {
 		return h.errorResponse(http.StatusBadRequest, err)
+	}
+	if err := h.authorizeUser(req, userID); err != nil {
+		return h.errorResponse(http.StatusUnauthorized, err)
 	}
 
 	results, err := h.store.ListResults(ctx, userID)
@@ -234,11 +294,58 @@ func extractUserID(reqPath, suffix string) string {
 	return trimmed
 }
 
+func (h *Handler) signSessionToken(userID string) (string, error) {
+	token := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.RegisteredClaims{
+		Subject:  userID,
+		IssuedAt: jwt.NewNumericDate(time.Now().UTC()),
+	})
+	return token.SignedString(h.sessionSecret)
+}
+
+func (h *Handler) authorizeUser(req events.APIGatewayV2HTTPRequest, userID string) error {
+	if len(h.sessionSecret) == 0 {
+		return apperrors.ErrMissingSession
+	}
+
+	rawHeader := ""
+	for k, v := range req.Headers {
+		if strings.EqualFold(k, "authorization") {
+			rawHeader = v
+			break
+		}
+	}
+	if !strings.HasPrefix(rawHeader, "Bearer ") {
+		return apperrors.ErrMissingSession
+	}
+	tokenStr := strings.TrimSpace(strings.TrimPrefix(rawHeader, "Bearer "))
+	if tokenStr == "" {
+		return apperrors.ErrMissingSession
+	}
+
+	var claims jwt.RegisteredClaims
+	parsed, err := jwt.ParseWithClaims(
+		tokenStr,
+		&claims,
+		func(_ *jwt.Token) (any, error) { return h.sessionSecret, nil },
+		jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}),
+	)
+	if err != nil || !parsed.Valid || claims.Subject == "" {
+		return apperrors.ErrMissingSession
+	}
+	if claims.Subject != userID {
+		return apperrors.ErrForbiddenSession
+	}
+	return nil
+}
+
 func (h *Handler) corsHeaders() map[string]string {
+	if h.allowedOrigin == "" {
+		return map[string]string{}
+	}
 	return map[string]string{
 		"Access-Control-Allow-Origin":  h.allowedOrigin,
 		"Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-		"Access-Control-Allow-Headers": "Content-Type",
+		"Access-Control-Allow-Headers": "Content-Type, Authorization",
 	}
 }
 
@@ -254,15 +361,26 @@ func (h *Handler) jsonResponse(status int, payload any) events.APIGatewayV2HTTPR
 }
 
 func (h *Handler) errorResponse(status int, err error) events.APIGatewayV2HTTPResponse {
-	if errors.Is(err, apperrors.ErrInvalidUserID) ||
-		errors.Is(err, apperrors.ErrInvalidRequestBody) ||
-		errors.Is(err, apperrors.ErrEmptyAnswers) ||
-		errors.Is(err, apperrors.ErrUnexpectedQuestion) ||
-		errors.Is(err, apperrors.ErrUnknownQuestion) ||
-		errors.Is(err, apperrors.ErrInvalidOption) ||
-		errors.Is(err, apperrors.ErrEarlyTermination) ||
-		errors.Is(err, apperrors.ErrPathNotTerminated) {
+	switch {
+	case errors.Is(err, apperrors.ErrMissingSession):
+		status = http.StatusUnauthorized
+	case errors.Is(err, apperrors.ErrForbiddenSession):
+		status = http.StatusForbidden
+	case errors.Is(err, apperrors.ErrInvalidUserID),
+		errors.Is(err, apperrors.ErrInvalidRequestBody),
+		errors.Is(err, apperrors.ErrEmptyAnswers),
+		errors.Is(err, apperrors.ErrUnexpectedQuestion),
+		errors.Is(err, apperrors.ErrUnknownQuestion),
+		errors.Is(err, apperrors.ErrInvalidOption),
+		errors.Is(err, apperrors.ErrEarlyTermination),
+		errors.Is(err, apperrors.ErrPathNotTerminated):
 		status = http.StatusBadRequest
+	}
+	if status >= http.StatusInternalServerError {
+		log.Printf("internal server error: %v", err)
+		return h.jsonResponse(status, ErrorResponse{
+			Error: "internal server error",
+		})
 	}
 	return h.jsonResponse(status, ErrorResponse{
 		Error: err.Error(),

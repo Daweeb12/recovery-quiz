@@ -21,12 +21,13 @@ resource "random_id" "suffix" {
   byte_length = 4
 }
 
-# 1. Amazon DynamoDB Table for encrypted user recovery quiz results
 resource "aws_dynamodb_table" "quiz_results" {
-  name         = "${var.project_name}-${var.environment}-results-${random_id.suffix.hex}"
-  billing_mode = "PAY_PER_REQUEST"
-  hash_key     = "user_id"
-  range_key    = "result_sk"
+  name           = "${var.project_name}-${var.environment}-results-${random_id.suffix.hex}"
+  billing_mode   = "PROVISIONED"
+  read_capacity  = 5
+  write_capacity = 5
+  hash_key       = "user_id"
+  range_key      = "result_sk"
 
   attribute {
     name = "user_id"
@@ -38,24 +39,24 @@ resource "aws_dynamodb_table" "quiz_results" {
     type = "S"
   }
 
-  server_side_encryption {
-    enabled = true
-  }
-
   point_in_time_recovery {
-    enabled = var.environment == "prod"
+    enabled = false
   }
 }
 
-# 2. AWS Secrets Manager secret storing the 32-byte AES-256 encryption key
+
 resource "random_bytes" "encryption_key" {
+  length = 32
+}
+
+resource "random_bytes" "session_secret" {
   length = 32
 }
 
 resource "aws_secretsmanager_secret" "encryption_key" {
   name                    = "${var.project_name}/${var.environment}/encryption-key-${random_id.suffix.hex}"
   description             = "AES-256 encryption key for Recovery Quiz DynamoDB item payloads"
-  recovery_window_in_days = var.environment == "prod" ? 30 : 0
+  recovery_window_in_days = 0
 }
 
 resource "aws_secretsmanager_secret_version" "encryption_key" {
@@ -65,7 +66,7 @@ resource "aws_secretsmanager_secret_version" "encryption_key" {
   })
 }
 
-# 3. IAM Role & least-privilege policies for AWS Lambda
+
 resource "aws_iam_role" "lambda_exec" {
   name = "${var.project_name}-${var.environment}-lambda-role-${random_id.suffix.hex}"
 
@@ -114,63 +115,45 @@ resource "aws_iam_role_policy" "lambda_dynamodb_and_secrets" {
   })
 }
 
-# 4. AWS Lambda Function (Go on provided.al2023)
+
+resource "aws_cloudwatch_log_group" "lambda_logs" {
+  name              = "/aws/lambda/${var.project_name}-${var.environment}"
+  retention_in_days = 3
+}
+
 resource "aws_lambda_function" "app" {
-  function_name    = "${var.project_name}-${var.environment}"
-  role             = aws_iam_role.lambda_exec.arn
-  runtime          = "provided.al2023"
-  handler          = "bootstrap"
-  architectures    = [var.lambda_architecture]
-  filename         = "${path.module}/../build/function.zip"
-  source_code_hash = filebase64sha256("${path.module}/../build/function.zip")
-  memory_size      = 256
-  timeout          = 15
+  function_name                  = "${var.project_name}-${var.environment}"
+  role                           = aws_iam_role.lambda_exec.arn
+  runtime                        = "provided.al2023"
+  handler                        = "bootstrap"
+  architectures                  = [var.lambda_architecture]
+  filename                       = "${path.module}/../build/function.zip"
+  source_code_hash               = filebase64sha256("${path.module}/../build/function.zip")
+  memory_size                    = 256
+  timeout                        = 15
+  reserved_concurrent_executions = 5
+
+  depends_on = [aws_cloudwatch_log_group.lambda_logs]
 
   environment {
     variables = {
       DYNAMODB_TABLE           = aws_dynamodb_table.quiz_results.name
       ENCRYPTION_KEY_SECRET_ID = aws_secretsmanager_secret.encryption_key.arn
-      ALLOWED_ORIGIN           = var.allowed_origin
+      SESSION_SECRET           = random_bytes.session_secret.base64
+      # Handled natively by aws_lambda_function_url.app.cors to avoid duplicate CORS headers
+      ALLOWED_ORIGIN = ""
     }
   }
 }
 
-# 5. API Gateway HTTP API (v2) with CORS for Vercel / external frontend
-resource "aws_apigatewayv2_api" "http_api" {
-  name          = "${var.project_name}-${var.environment}-api"
-  protocol_type = "HTTP"
+resource "aws_lambda_function_url" "app" {
+  function_name      = aws_lambda_function.app.function_name
+  authorization_type = "NONE"
 
-  cors_configuration {
+  cors {
     allow_origins = [var.allowed_origin]
-    allow_methods = ["GET", "POST", "OPTIONS"]
-    allow_headers = ["content-type"]
+    allow_methods = ["GET", "POST"]
+    allow_headers = ["content-type", "authorization"]
     max_age       = 3600
   }
-}
-
-resource "aws_apigatewayv2_integration" "lambda" {
-  api_id                 = aws_apigatewayv2_api.http_api.id
-  integration_type       = "AWS_PROXY"
-  integration_uri        = aws_lambda_function.app.invoke_arn
-  payload_format_version = "2.0"
-}
-
-resource "aws_apigatewayv2_route" "default" {
-  api_id    = aws_apigatewayv2_api.http_api.id
-  route_key = "$default"
-  target    = "integrations/${aws_apigatewayv2_integration.lambda.id}"
-}
-
-resource "aws_apigatewayv2_stage" "default" {
-  api_id      = aws_apigatewayv2_api.http_api.id
-  name        = "$default"
-  auto_deploy = true
-}
-
-resource "aws_lambda_permission" "apigw" {
-  statement_id  = "AllowAPIGatewayInvoke"
-  action        = "lambda:InvokeFunction"
-  function_name = aws_lambda_function.app.function_name
-  principal     = "apigateway.amazonaws.com"
-  source_arn    = "${aws_apigatewayv2_api.http_api.execution_arn}/*/*"
 }

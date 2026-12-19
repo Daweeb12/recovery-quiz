@@ -44,6 +44,7 @@ questions:
     category: training
     isConditional: false
     prompt: "Did you do a workout today?"
+    nextQuestionId: q_sleep_duration
     options:
       - id: yes
         label: "Yes, I worked out today"
@@ -54,116 +55,99 @@ questions:
         label: "No — planned rest day"
         description: "Scheduled recovery day, skipping workout rating"
         points: 10
-        nextQuestionId: q_sleep_duration
       - id: no_too_tired
         label: "No — too tired or sore"
         description: "Skipped training due to fatigue or soreness"
         points: 2
-        nextQuestionId: q_sleep_duration
 
   # Conditional 1: Training — Only asked if user worked out today
   - id: q_workout_rating
     category: training
     isConditional: true
     prompt: "How would you rate your workout from 1–10?"
+    nextQuestionId: q_sleep_duration
     options:
       - id: rating_1
         label: "1 / 10"
         description: "Felt awful / completely drained"
         points: 0
-        nextQuestionId: q_sleep_duration
       - id: rating_2
         label: "2 / 10"
         points: 1.111
-        nextQuestionId: q_sleep_duration
       - id: rating_3
         label: "3 / 10"
         points: 2.222
-        nextQuestionId: q_sleep_duration
       - id: rating_4
         label: "4 / 10"
         points: 3.333
-        nextQuestionId: q_sleep_duration
       - id: rating_5
         label: "5 / 10"
         description: "Average session"
         points: 4.444
-        nextQuestionId: q_sleep_duration
       - id: rating_6
         label: "6 / 10"
         points: 5.556
-        nextQuestionId: q_sleep_duration
       - id: rating_7
         label: "7 / 10"
         points: 6.667
-        nextQuestionId: q_sleep_duration
       - id: rating_8
         label: "8 / 10"
         points: 7.778
-        nextQuestionId: q_sleep_duration
       - id: rating_9
         label: "9 / 10"
         points: 8.889
-        nextQuestionId: q_sleep_duration
       - id: rating_10
         label: "10 / 10"
         description: "Felt amazing / peak performance"
         points: 10
-        nextQuestionId: q_sleep_duration
 
   # Core 2: Sleep — Duration
   - id: q_sleep_duration
     category: sleep
     isConditional: false
     prompt: "How long did you sleep last night?"
+    nextQuestionId: q_sleep_rested
     options:
       - id: 8_plus
         label: "8+ hours"
         description: "Full, generous sleep duration"
         points: 10
-        nextQuestionId: q_sleep_rested
       - id: 7_to_8
         label: "7–8 hours"
         description: "Solid target sleep duration"
         points: 8.5
-        nextQuestionId: q_sleep_rested
       - id: 6_to_7
         label: "6–7 hours"
         description: "Slightly short of ideal"
         points: 5.5
-        nextQuestionId: q_sleep_rested
       - id: 5_to_6
         label: "5–6 hours"
         description: "Short sleep"
         points: 2.5
-        nextQuestionId: q_sleep_rested
       - id: under_5
         label: "Less than 5 hours"
         description: "Significant sleep deficit"
         points: 0
-        nextQuestionId: q_sleep_rested
 
   # Core 3: Sleep — Waking restedness (gate to conditional sleep disruption)
   - id: q_sleep_rested
     category: sleep
     isConditional: false
     prompt: "From very tired to very rested, how did you wake up?"
+    nextQuestionId: q_soreness
     options:
       - id: very_rested
         label: "5 — Very rested"
         description: "Woke up alert and fully recharged"
         points: 10
-        nextQuestionId: q_soreness
       - id: rested
         label: "4 — Rested"
         description: "Generally refreshed and ready for the day"
         points: 7.5
-        nextQuestionId: q_soreness
       - id: neutral
         label: "3 — Neutral"
         description: "Needed a little time to get going"
         points: 5
-        nextQuestionId: q_soreness
       - id: tired
         label: "2 — Tired"
         description: "Groggy and low energy on waking"
@@ -180,125 +164,112 @@ questions:
     category: sleep
     isConditional: true
     prompt: "What mostly affected your sleep quality last night?"
+    nextQuestionId: q_soreness
     options:
       - id: late_bedtime
         label: "Late bedtime or schedule shift"
         description: "Simply went to bed too late"
         points: 6
-        nextQuestionId: q_soreness
       - id: soreness_discomfort
         label: "Physical soreness or discomfort"
         description: "Aches or restlessness kept me tossing"
         points: 3
-        nextQuestionId: q_soreness
       - id: racing_mind
         label: "Stress or racing thoughts"
         description: "Hard to switch off or woke up anxious"
         points: 1.5
-        nextQuestionId: q_soreness
       - id: frequent_waking
         label: "Multiple wake-ups / insomnia"
         description: "Very fragmented sleep throughout the night"
         points: 0
-        nextQuestionId: q_soreness
 
   # Core 4: Training — Physical soreness & stiffness
   - id: q_soreness
     category: training
     isConditional: false
     prompt: "How sore or stiff does your body feel right now?"
+    nextQuestionId: q_mood
     options:
       - id: none
         label: "No soreness at all"
         description: "Loose, mobile, and feeling fresh"
         points: 10
-        nextQuestionId: q_mood
       - id: mild
         label: "Mild soreness"
         description: "Normal post-training tightness that eases with movement"
         points: 7
-        nextQuestionId: q_mood
       - id: moderate
         label: "Moderate soreness"
         description: "Noticeable heaviness or stiffness in muscles/joints"
         points: 3.5
-        nextQuestionId: q_mood
       - id: severe
         label: "Very sore or aching"
         description: "Deep fatigue or persistent physical discomfort"
         points: 0
-        nextQuestionId: q_mood
 
   # Core 5: Feelings — Mood & emotional state
   - id: q_mood
     category: feelings
     isConditional: false
     prompt: "How would you describe your mood and feelings today?"
+    nextQuestionId: q_energy_motivation
     options:
       - id: positive
         label: "Upbeat and positive"
         description: "Good spirits, calm, and optimistic"
         points: 10
-        nextQuestionId: q_energy_motivation
       - id: steady
         label: "Steady and balanced"
         description: "Grounded, neither high nor low"
         points: 7
-        nextQuestionId: q_energy_motivation
       - id: flat
         label: "Flat or unmotivated"
         description: "Low emotional spark or mild irritability"
         points: 3.5
-        nextQuestionId: q_energy_motivation
       - id: drained
         label: "Down, anxious, or emotionally drained"
         description: "Feeling worn out or overwhelmed"
         points: 0
-        nextQuestionId: q_energy_motivation
 
   # Core 6: Feelings — Mental energy & motivation
   - id: q_energy_motivation
     category: feelings
     isConditional: false
     prompt: "How is your mental energy and motivation right now?"
+    nextQuestionId: q_stress_level
     options:
       - id: high
         label: "Sharp and motivated"
         description: "Focused and eager to tackle the day"
         points: 10
-        nextQuestionId: q_stress_level
       - id: moderate
         label: "Decent"
         description: "Able to focus with normal effort"
         points: 7
-        nextQuestionId: q_stress_level
       - id: low
         label: "Sluggish"
         description: "Brain fog or low drive"
         points: 3.5
-        nextQuestionId: q_stress_level
       - id: depleted
         label: "Depleted"
         description: "Struggling to concentrate or find any motivation"
         points: 0
-        nextQuestionId: q_stress_level
 
   # Core 7: Stress — Overall stress level (gate to conditional stress impact)
   - id: q_stress_level
     category: stress
     isConditional: false
     prompt: "How high is your life, work, or mental stress today?"
+    nextQuestionId: q_readiness
     options:
       - id: low
         label: "Low"
         description: "Relaxed and in control"
         points: 10
-        nextQuestionId: q_readiness
       - id: moderate
         label: "Moderate"
         description: "Busy, but manageable"
         points: 7
-        nextQuestionId: q_readiness
       - id: high
         label: "High"
         description: "Noticeable pressure weighing on me"
@@ -315,22 +286,20 @@ questions:
     category: stress
     isConditional: true
     prompt: "How much is this stress affecting your focus or physical tension?"
+    nextQuestionId: q_readiness
     options:
       - id: mild_impact
         label: "Mildly — mostly in the background"
         description: "Can still unwind with a short break"
         points: 6
-        nextQuestionId: q_readiness
       - id: moderate_impact
         label: "Noticeably — tight shoulders or distraction"
         description: "Harder to stay present and relaxed"
         points: 3
-        nextQuestionId: q_readiness
       - id: heavy_impact
         label: "Heavily — draining my energy"
         description: "Difficult to switch off or recover mentally"
         points: 0
-        nextQuestionId: q_readiness
 
   # Core 8: Overall Training Readiness (Terminal node)
   - id: q_readiness
@@ -342,19 +311,15 @@ questions:
         label: "Ready for full intensity"
         description: "Excited to push hard"
         points: 10
-        nextQuestionId: ""
       - id: moderate_go
         label: "Ready for a moderate session"
         description: "Steady controlled effort feels right"
         points: 7
-        nextQuestionId: ""
       - id: light_only
         label: "Light movement only"
         description: "Easy walk, stretching, or mobility"
         points: 3.5
-        nextQuestionId: ""
       - id: rest_needed
         label: "Need a full rest day"
         description: "Best to prioritize sleep and recovery"
         points: 0
-        nextQuestionId: ""

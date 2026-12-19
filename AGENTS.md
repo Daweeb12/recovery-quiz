@@ -5,13 +5,13 @@ Guidance for AI coding agents working in this repository.
 ## Project Overview
 
 Recovery Quiz is an adaptive **Training, Sleep, Feelings & Stress Recovery Check-In** web application:
-- **Backend**: Go (`go 1.26`), deployed as an AWS Lambda (`provided.al2023`, API Gateway HTTP API v2) with Amazon DynamoDB storage and optional AES-256-GCM payload encryption via AWS Secrets Manager.
+- **Backend**: Go (`go 1.26`), deployed as an AWS Lambda (`provided.al2023`, Lambda Function URL) with Amazon DynamoDB storage and optional AES-256-GCM payload encryption via AWS Secrets Manager.
 - **Local Dev**: `cmd/local` serves the exact same `api.Handler` over HTTP (`:8080`) and persists results to **DynamoDB Local** (`http://localhost:8000`, table `recovery-quiz-local`, auto-created via `EnsureTable`).
 - **Frontend**: React + TypeScript (Vite) in `web/`, persisted draft state in `localStorage`, deployed separately (e.g., Vercel via `web/vercel.json`).
 
 ## Repository Layout
 
-- `main.go` & `cmd/lambda/main.go` — AWS Lambda entrypoints.
+- `cmd/lambda/main.go` — AWS Lambda entrypoint.
 - `cmd/local/main.go` — Local HTTP server entrypoint (flags + env vars, DynamoDB Local support).
 - `internal/quiz/` — DAG quiz engine (`engine.go`), YAML schema/models (`models.go`), YAML loader (`questions.go`), and embedded quiz definition (`quiz.yaml`).
 - `internal/storage/` — DynamoDB `ResultRepository` & `DynamoDBAPI` (`store.go`), `AESGCMEncryptor` (`crypto.go`), and Secrets Manager helper (`secrets.go`).
@@ -19,7 +19,7 @@ Recovery Quiz is an adaptive **Training, Sleep, Feelings & Stress Recovery Check
 - `internal/errors.go` — Centralized sentinel errors across quiz, storage, crypto, and API.
 - `web/` — React + TypeScript Vite frontend (`src/`, `package.json`, `eslint.config.js`).
 - `scripts/dev.sh` — Runs local Go API + Vite dev server together (`make dev`).
-- `terraform/` — Infrastructure as Code (kept untracked in git unless explicitly requested).
+- `infra/` — Infrastructure as Code 
 
 ## Common Commands
 
@@ -60,4 +60,4 @@ make build-lambda
 - **Encryption**:
   - Application-level AES-256-GCM encryption is handled directly inside `ResultRepository` via an optional `*AESGCMEncryptor`, encrypting the binary `payload` attribute stored in each DynamoDB item.
 - **Git hygiene**:
-  - Do **not** commit `terraform/` files or build artifacts (`build/`, `data/`, `web/dist/`, `web/tsconfig.tsbuildinfo`) unless explicitly asked.
+  - Do **not** commit `infra/` files or build artifacts (`build/`, `data/`, `web/dist/`, `web/tsconfig.tsbuildinfo`) unless explicitly asked.

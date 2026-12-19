@@ -163,3 +163,10 @@ resource "aws_lambda_function_url" "app" {
     max_age       = 3600
   }
 }
+
+resource "aws_lambda_permission" "function_url_invoke" {
+  statement_id  = "FunctionURLAllowInvokeAction"
+  action        = "lambda:InvokeFunction"
+  function_name = aws_lambda_function.app.function_name
+  principal     = "*"
+}

@@ -6,7 +6,7 @@
 
 - **Adding a staging environment** due to free plan limitations I left only a dev environment and did not add a prod one 
 
-- **API Gateway (HTTP API) Rate Limiting & Throttling**: The Lambda Function URL currently relies on `reserved_concurrent_executions = 5` in `infra/main.tf` as a free concurrency cap (~50 RPS max), since Function URLs do not support native per-route or burst throttling. For production, place **Amazon API Gateway (HTTP API)** in front of Lambda to enforce explicit steady-state and burst rate limits per route (and optionally CloudFront + AWS WAF for per-IP rate limiting).
+- **API Gateway (HTTP API) Rate Limiting & Throttling**: The Lambda Function URL does not support native per-route or burst throttling (and the AWS account's new-account 10-concurrency quota prevents setting `reserved_concurrent_executions`, naturally capping concurrency at 10). For production, place **Amazon API Gateway (HTTP API)** in front of Lambda to enforce explicit steady-state and burst rate limits per route (and optionally CloudFront + AWS WAF for per-IP rate limiting).
 
 
 

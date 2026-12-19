@@ -112,7 +112,7 @@ jobs:
       - run:
           name: Terraform init & apply
           command: |
-            terraform -chdir=infra init
+            terraform -chdir=infra init -backend-config="bucket=${TF_STATE_BUCKET}"
             terraform -chdir=infra apply -auto-approve
 
 workflows:

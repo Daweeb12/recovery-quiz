@@ -1,5 +1,12 @@
 terraform {
-  required_version = ">= 1.5.0"
+  required_version = ">= 1.10.0"
+
+  backend "s3" {
+    key          = "recovery-quiz/dev/terraform.tfstate"
+    region       = "us-east-1"
+    encrypt      = true
+    use_lockfile = true
+  }
 
   required_providers {
     aws = {
@@ -122,16 +129,15 @@ resource "aws_cloudwatch_log_group" "lambda_logs" {
 }
 
 resource "aws_lambda_function" "app" {
-  function_name                  = "${var.project_name}-${var.environment}"
-  role                           = aws_iam_role.lambda_exec.arn
-  runtime                        = "provided.al2023"
-  handler                        = "bootstrap"
-  architectures                  = [var.lambda_architecture]
-  filename                       = "${path.module}/../build/function.zip"
-  source_code_hash               = filebase64sha256("${path.module}/../build/function.zip")
-  memory_size                    = 256
-  timeout                        = 15
-  reserved_concurrent_executions = 5
+  function_name    = "${var.project_name}-${var.environment}"
+  role             = aws_iam_role.lambda_exec.arn
+  runtime          = "provided.al2023"
+  handler          = "bootstrap"
+  architectures    = [var.lambda_architecture]
+  filename         = "${path.module}/../build/function.zip"
+  source_code_hash = filebase64sha256("${path.module}/../build/function.zip")
+  memory_size      = 256
+  timeout          = 15
 
   depends_on = [aws_cloudwatch_log_group.lambda_logs]
 

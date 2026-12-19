@@ -129,12 +129,9 @@ func (e *Engine) Evaluate(userID string, answers []Answer) (*QuizResult, error) 
 	if totalMax > 0 {
 		score = int(math.Round((totalEarned / totalMax) * 100))
 	}
-	if score < 0 {
-		score = 0
-	}
-	if score > 100 {
-		score = 100
-	}
+
+	// bound score to  [0,100]
+	score = min(100, max(0, score))
 
 	catScores := make(map[Category]int, len(catMax))
 	for cat, maxVal := range catMax {

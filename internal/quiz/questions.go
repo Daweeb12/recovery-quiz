@@ -36,6 +36,19 @@ func LoadConfigFromYAML(data []byte) (*Config, error) {
 	if cfg.Disclaimer == "" {
 		cfg.Disclaimer = MedicalDisclaimer
 	}
+
+	// Questions that branch on to diffirent paths override the default next question
+	for i := range cfg.Questions {
+		q := &cfg.Questions[i]
+		if q.NextQuestionID == "" {
+			continue
+		}
+		for j := range q.Options {
+			if q.Options[j].NextQuestionID == "" {
+				q.Options[j].NextQuestionID = q.NextQuestionID
+			}
+		}
+	}
 	return &cfg, nil
 }
 

@@ -209,3 +209,160 @@ questions:
 		t.Fatalf("expected ErrInvalidQuizConfig when tiers are missing, got %v", err)
 	}
 }
+
+func TestQuestionDefaultNextQuestionAndOptionOverride(t *testing.T) {
+	customYAML := []byte(`
+title: Custom
+coreQuestionCount: 2
+startQuestionId: q1
+tiers:
+  - key: low
+    minScore: 0
+    label: Low
+  - key: high
+    minScore: 70
+    label: High
+questions:
+  - id: q1
+    category: training
+    prompt: "First?"
+    nextQuestionId: q3
+    options:
+      - id: branch
+        label: "Branch"
+        points: 10
+        nextQuestionId: q2
+      - id: direct
+        label: "Direct"
+        points: 5
+  - id: q2
+    category: sleep
+    prompt: "Conditional?"
+    isConditional: true
+    nextQuestionId: q3
+    options:
+      - id: ok
+        label: "OK"
+        points: 10
+  - id: q3
+    category: stress
+    prompt: "Terminal?"
+    options:
+      - id: done
+        label: "Done"
+        points: 10
+`)
+	eng, err := NewEngineFromYAML(customYAML)
+	if err != nil {
+		t.Fatalf("load custom yaml: %v", err)
+	}
+
+	// Default edge: q1(direct) -> q3(done)
+	resDirect, err := eng.Evaluate("u1", []Answer{
+		{QuestionID: "q1", OptionID: "direct"},
+		{QuestionID: "q3", OptionID: "done"},
+	})
+	if err != nil {
+		t.Fatalf("evaluate default edge: %v", err)
+	}
+	if resDirect.QuestionsTaken != 2 || resDirect.Score != 75 || resDirect.Tier.Key != "high" {
+		t.Fatalf("unexpected direct result: taken=%d score=%d tier=%q", resDirect.QuestionsTaken, resDirect.Score, resDirect.Tier.Key)
+	}
+
+	// Override edge: q1(branch) -> q2(ok) -> q3(done)
+	resBranch, err := eng.Evaluate("u1", []Answer{
+		{QuestionID: "q1", OptionID: "branch"},
+		{QuestionID: "q2", OptionID: "ok"},
+		{QuestionID: "q3", OptionID: "done"},
+	})
+	if err != nil {
+		t.Fatalf("evaluate override edge: %v", err)
+	}
+	if resBranch.QuestionsTaken != 3 || resBranch.Score != 100 {
+		t.Fatalf("unexpected branch result: taken=%d score=%d", resBranch.QuestionsTaken, resBranch.Score)
+	}
+}
+
+func TestLoadConfigEdgeCases(t *testing.T) {
+	cases := []struct {
+		name string
+		yaml string
+	}{
+		{name: "malformed yaml", yaml: ":\n  - [bad"},
+		{name: "missing startQuestionId", yaml: "tiers:\n  - key: a\n    minScore: 0\nquestions:\n  - id: q1"},
+		{name: "unknown startQuestionId", yaml: "startQuestionId: missing\ntiers:\n  - key: a\n    minScore: 0\nquestions:\n  - id: q1\n    options:\n      - id: a\n        points: 1"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := NewEngineFromYAML([]byte(tc.yaml))
+			if !errors.Is(err, apperrors.ErrInvalidQuizConfig) {
+				t.Fatalf("expected ErrInvalidQuizConfig, got %v", err)
+			}
+		})
+	}
+}
+
+func TestEvaluateErrorEdgeCases(t *testing.T) {
+	eng := NewEngine()
+
+	t.Run("too few answers", func(t *testing.T) {
+		_, err := eng.Evaluate("u1", []Answer{{QuestionID: "q_workout_done", OptionID: "yes"}})
+		if !errors.Is(err, apperrors.ErrEmptyAnswers) {
+			t.Fatalf("expected ErrEmptyAnswers, got %v", err)
+		}
+	})
+
+	t.Run("invalid option id", func(t *testing.T) {
+		bad := []Answer{
+			{QuestionID: "q_workout_done", OptionID: "nonexistent"},
+			{QuestionID: "q_sleep_duration", OptionID: "8_plus"},
+			{QuestionID: "q_sleep_rested", OptionID: "very_rested"},
+			{QuestionID: "q_soreness", OptionID: "none"},
+			{QuestionID: "q_mood", OptionID: "positive"},
+			{QuestionID: "q_energy_motivation", OptionID: "high"},
+			{QuestionID: "q_stress_level", OptionID: "low"},
+			{QuestionID: "q_readiness", OptionID: "full_go"},
+		}
+		_, err := eng.Evaluate("u1", bad)
+		if !errors.Is(err, apperrors.ErrInvalidOption) {
+			t.Fatalf("expected ErrInvalidOption, got %v", err)
+		}
+	})
+
+	t.Run("path not terminated", func(t *testing.T) {
+		// 8 answers on a 9-question path (stops at q_stress_level, missing q_readiness)
+		incomplete := []Answer{
+			{QuestionID: "q_workout_done", OptionID: "yes"},
+			{QuestionID: "q_workout_rating", OptionID: "rating_8"},
+			{QuestionID: "q_sleep_duration", OptionID: "8_plus"},
+			{QuestionID: "q_sleep_rested", OptionID: "very_rested"},
+			{QuestionID: "q_soreness", OptionID: "none"},
+			{QuestionID: "q_mood", OptionID: "positive"},
+			{QuestionID: "q_energy_motivation", OptionID: "high"},
+			{QuestionID: "q_stress_level", OptionID: "low"},
+		}
+		_, err := eng.Evaluate("u1", incomplete)
+		if !errors.Is(err, apperrors.ErrPathNotTerminated) {
+			t.Fatalf("expected ErrPathNotTerminated, got %v", err)
+		}
+	})
+
+	t.Run("extra answer after terminal question", func(t *testing.T) {
+		extra := []Answer{
+			{QuestionID: "q_workout_done", OptionID: "no_planned_rest"},
+			{QuestionID: "q_sleep_duration", OptionID: "8_plus"},
+			{QuestionID: "q_sleep_rested", OptionID: "very_rested"},
+			{QuestionID: "q_soreness", OptionID: "none"},
+			{QuestionID: "q_mood", OptionID: "positive"},
+			{QuestionID: "q_energy_motivation", OptionID: "high"},
+			{QuestionID: "q_stress_level", OptionID: "low"},
+			{QuestionID: "q_readiness", OptionID: "full_go"},
+			{QuestionID: "q_readiness", OptionID: "full_go"},
+		}
+		_, err := eng.Evaluate("u1", extra)
+		if !errors.Is(err, apperrors.ErrEarlyTermination) {
+			t.Fatalf("expected ErrEarlyTermination, got %v", err)
+		}
+	})
+}

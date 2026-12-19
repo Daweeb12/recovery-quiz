@@ -66,3 +66,8 @@ export interface ResultsResponse {
   results: QuizResult[];
   disclaimer: string;
 }
+
+export interface Session {
+  userId: string;
+  token: string;
+}

@@ -34,11 +34,12 @@ type Option struct {
 
 // Question defines a node in the recovery DAG.
 type Question struct {
-	ID            string   `json:"id" yaml:"id"`
-	Category      Category `json:"category" yaml:"category"`
-	IsConditional bool     `json:"isConditional" yaml:"isConditional"`
-	Prompt        string   `json:"prompt" yaml:"prompt"`
-	Options       []Option `json:"options" yaml:"options"`
+	ID             string   `json:"id" yaml:"id"`
+	Category       Category `json:"category" yaml:"category"`
+	IsConditional  bool     `json:"isConditional" yaml:"isConditional"`
+	Prompt         string   `json:"prompt" yaml:"prompt"`
+	NextQuestionID string   `json:"-" yaml:"nextQuestionId,omitempty"`
+	Options        []Option `json:"options" yaml:"options"`
 }
 
 // Config mirrors the quiz.yaml schema.

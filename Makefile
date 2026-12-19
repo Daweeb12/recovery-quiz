@@ -20,7 +20,7 @@ test: web
 
 build-lambda:
 	mkdir -p build
-	GOOS=linux GOARCH=$(LAMBDA_ARCH) CGO_ENABLED=0 go build -tags lambda.norpc -o build/bootstrap .
+	GOOS=linux GOARCH=$(LAMBDA_ARCH) CGO_ENABLED=0 go build -tags lambda.norpc -o build/bootstrap ./cmd/lambda
 	cd build && zip -q function.zip bootstrap
 
 swagger:
@@ -39,16 +39,16 @@ dev-web:
 	cd web && npm run dev
 
 tf-init:
-	cd terraform && terraform init
+	cd infra && terraform init
 
 tf-plan: build-lambda
-	cd terraform && terraform plan
+	cd infra && terraform plan
 
 tf-apply: build-lambda
-	cd terraform && terraform apply
+	cd infra && terraform apply
 
 tf-destroy:
-	cd terraform && terraform destroy
+	cd infra && terraform destroy
 
 clean:
 	rm -rf build data web/dist

@@ -246,3 +246,62 @@ func TestSecretsManagerLoadsEncryptor(t *testing.T) {
 		t.Fatalf("decrypt failed: pt=%q err=%v", pt, err)
 	}
 }
+
+func TestStorageAndCryptoEdgeCases(t *testing.T) {
+	t.Run("ValidateResultKey rejects invalid keys", func(t *testing.T) {
+		badKeys := []string{"", "/leading", "../traversal", `back\slash`}
+		for _, k := range badKeys {
+			if err := ValidateResultKey(k); !errors.Is(err, apperrors.ErrInvalidObjectKey) {
+				t.Errorf("expected ErrInvalidObjectKey for %q, got %v", k, err)
+			}
+		}
+	})
+
+	t.Run("NewAESGCMEncryptor rejects non-32-byte key", func(t *testing.T) {
+		if _, err := NewAESGCMEncryptor([]byte("short")); !errors.Is(err, apperrors.ErrInvalidEncryptionKey) {
+			t.Fatalf("expected ErrInvalidEncryptionKey, got %v", err)
+		}
+		if _, err := NewAESGCMEncryptorFromBase64(""); !errors.Is(err, apperrors.ErrInvalidEncryptionKey) {
+			t.Fatalf("expected ErrInvalidEncryptionKey for empty string, got %v", err)
+		}
+	})
+
+	t.Run("Decrypt rejects truncated ciphertext", func(t *testing.T) {
+		enc, _ := NewAESGCMEncryptorFromBase64("edge-case-key")
+		if _, err := enc.Decrypt([]byte("short")); !errors.Is(err, apperrors.ErrDecryptionFailed) {
+			t.Fatalf("expected ErrDecryptionFailed, got %v", err)
+		}
+	})
+
+	t.Run("ListResults fails when item is encrypted without encryptor", func(t *testing.T) {
+		client := newFakeDynamoDBClient()
+		enc, _ := NewAESGCMEncryptorFromBase64("secret-key")
+		encRepo := NewResultRepository(client, "tbl", enc)
+		plainRepo := NewResultRepository(client, "tbl")
+
+		res := &quiz.QuizResult{ID: "r1", UserID: "u1", Score: 90, CompletedAt: time.Now().UTC()}
+		if err := encRepo.SaveResult(context.Background(), res); err != nil {
+			t.Fatalf("save encrypted: %v", err)
+		}
+		if _, err := plainRepo.ListResults(context.Background(), "u1"); !errors.Is(err, apperrors.ErrDecryptionFailed) {
+			t.Fatalf("expected ErrDecryptionFailed, got %v", err)
+		}
+	})
+
+	t.Run("SecretsManager raw secret string and empty secretID", func(t *testing.T) {
+		sm := &fakeSecretsManager{
+			secrets: map[string]string{"raw-key": "plain-passphrase-secret"},
+		}
+		if _, err := NewEncryptorFromSecretsManager(context.Background(), sm, ""); !errors.Is(err, apperrors.ErrInvalidEncryptionKey) {
+			t.Fatalf("expected ErrInvalidEncryptionKey for empty secretID, got %v", err)
+		}
+		enc, err := NewEncryptorFromSecretsManager(context.Background(), sm, "raw-key")
+		if err != nil {
+			t.Fatalf("expected raw secret to load encryptor, got %v", err)
+		}
+		ct, _ := enc.Encrypt([]byte("ok"))
+		if pt, err := enc.Decrypt(ct); err != nil || string(pt) != "ok" {
+			t.Fatalf("round-trip failed: pt=%q err=%v", pt, err)
+		}
+	})
+}

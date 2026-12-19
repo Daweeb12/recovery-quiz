@@ -23,6 +23,11 @@ func main() {
 		log.Fatal("DYNAMODB_TABLE environment variable is required")
 	}
 
+	sessionSecret := os.Getenv("SESSION_SECRET")
+	if sessionSecret == "" {
+		log.Fatal("SESSION_SECRET environment variable is required")
+	}
+
 	awsCfg, err := config.LoadDefaultConfig(ctx)
 	if err != nil {
 		log.Fatalf("load aws config: %v", err)
@@ -42,6 +47,7 @@ func main() {
 	handler := api.NewHandler(
 		quiz.NewEngine(),
 		repo,
+		[]byte(sessionSecret),
 	)
 
 	lambda.Start(handler.HandleLambda)

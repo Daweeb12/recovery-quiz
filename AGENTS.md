@@ -5,8 +5,8 @@ Guidance for AI coding agents working in this repository.
 ## Project Overview
 
 Recovery Quiz is an adaptive **Training, Sleep, Feelings & Stress Recovery Check-In** web application:
-- **Backend**: Go (`go 1.26`), deployed as an AWS Lambda (`provided.al2023`, Lambda Function URL) with Amazon DynamoDB storage and optional AES-256-GCM payload encryption via AWS Secrets Manager.
-- **Local Dev**: `cmd/local` serves the exact same `api.Handler` over HTTP (`:8080`) and persists results to **DynamoDB Local** (`http://localhost:8000`, table `recovery-quiz-local`, auto-created via `EnsureTable`).
+- **Backend**: Go (`go 1.27`), deployed as an AWS Lambda (`provided.al2023`, Lambda Function URL) with Amazon DynamoDB storage and optional AES-256-GCM payload encryption via AWS Secrets Manager.
+- **Local Dev**: `cmd/local` serves the exact same `api.Handler` over HTTP (`:8080`) and persists results to **DynamoDB Local** (`http://localhost:8000`, table `recovery-quiz-local`, created by `scripts/dev.sh`).
 - **Frontend**: React + TypeScript (Vite) in `web/`, persisted draft state in `localStorage`, deployed separately (e.g., Vercel via `web/vercel.json`).
 
 ## Repository Layout

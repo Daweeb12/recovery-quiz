@@ -21,6 +21,21 @@ cleanup() {
 
 trap cleanup EXIT INT TERM
 
+DYNAMODB_ENDPOINT="${DYNAMODB_ENDPOINT-http://localhost:8000}"
+DYNAMODB_TABLE="${DYNAMODB_TABLE:-recovery-quiz-local}"
+if [[ -n "$DYNAMODB_ENDPOINT" ]] && command -v aws >/dev/null 2>&1; then
+  AWS_ACCESS_KEY_ID="${AWS_ACCESS_KEY_ID:-local}" \
+  AWS_SECRET_ACCESS_KEY="${AWS_SECRET_ACCESS_KEY:-local}" \
+  AWS_DEFAULT_REGION="${AWS_REGION:-us-east-1}" \
+  aws dynamodb create-table \
+    --endpoint-url "$DYNAMODB_ENDPOINT" \
+    --table-name "$DYNAMODB_TABLE" \
+    --attribute-definitions AttributeName=user_id,AttributeType=S AttributeName=result_sk,AttributeType=S \
+    --key-schema AttributeName=user_id,KeyType=HASH AttributeName=result_sk,KeyType=RANGE \
+    --billing-mode PROVISIONED \
+    --provisioned-throughput ReadCapacityUnits=5,WriteCapacityUnits=5 >/dev/null 2>&1 || true
+fi
+
 echo "Starting Go local API (http://localhost:8080)..."
 go run ./cmd/local "$@" &
 API_PID=$!

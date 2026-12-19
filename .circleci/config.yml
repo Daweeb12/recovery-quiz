@@ -3,7 +3,7 @@ version: 2.1
 jobs:
   test-backend:
     docker:
-      - image: cimg/go:1.26
+      - image: cimg/go:1.27
     steps:
       - checkout
       - restore_cache:
@@ -64,7 +64,7 @@ jobs:
 
   build-lambda:
     docker:
-      - image: cimg/go:1.26
+      - image: cimg/go:1.27
     steps:
       - checkout
       - restore_cache:

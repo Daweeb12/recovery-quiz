@@ -366,3 +366,41 @@ func TestEvaluateErrorEdgeCases(t *testing.T) {
 		}
 	})
 }
+
+func TestEvaluateDeterministicScoring(t *testing.T) {
+	eng := NewEngine()
+	answers := []Answer{
+		{QuestionID: "q_workout_done", OptionID: "yes"},
+		{QuestionID: "q_workout_rating", OptionID: "rating_7"},
+		{QuestionID: "q_sleep_duration", OptionID: "7_to_8"},
+		{QuestionID: "q_sleep_rested", OptionID: "rested"},
+		{QuestionID: "q_soreness", OptionID: "mild"},
+		{QuestionID: "q_mood", OptionID: "steady"},
+		{QuestionID: "q_energy_motivation", OptionID: "moderate"},
+		{QuestionID: "q_stress_level", OptionID: "moderate"},
+		{QuestionID: "q_readiness", OptionID: "moderate_go"},
+	}
+
+	first, err := eng.Evaluate("u1", answers)
+	if err != nil {
+		t.Fatalf("first evaluate: %v", err)
+	}
+	second, err := eng.Evaluate("u1", answers)
+	if err != nil {
+		t.Fatalf("second evaluate: %v", err)
+	}
+
+	if first.Score != second.Score || first.Tier.Key != second.Tier.Key || first.QuestionsTaken != second.QuestionsTaken {
+		t.Fatalf("non-deterministic result: first=(score=%d tier=%q taken=%d) second=(score=%d tier=%q taken=%d)",
+			first.Score, first.Tier.Key, first.QuestionsTaken,
+			second.Score, second.Tier.Key, second.QuestionsTaken)
+	}
+	if len(first.CategoryScores) != len(second.CategoryScores) {
+		t.Fatalf("category score count mismatch: %v vs %v", first.CategoryScores, second.CategoryScores)
+	}
+	for cat, want := range first.CategoryScores {
+		if got := second.CategoryScores[cat]; got != want {
+			t.Fatalf("category %q non-deterministic: %d vs %d", cat, want, got)
+		}
+	}
+}

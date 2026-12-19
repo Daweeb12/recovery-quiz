@@ -1,6 +1,6 @@
 module recovery-quiz
 
-go 1.26.1
+go 1.27.5
 
 require (
 	github.com/aws/aws-lambda-go v1.48.0

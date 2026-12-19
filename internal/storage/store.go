@@ -3,7 +3,6 @@ package storage
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"regexp"
 	"sort"
@@ -34,8 +33,6 @@ type DynamoDBAPI interface {
 	PutItem(ctx context.Context, params *dynamodb.PutItemInput, optFns ...func(*dynamodb.Options)) (*dynamodb.PutItemOutput, error)
 	Query(ctx context.Context, params *dynamodb.QueryInput, optFns ...func(*dynamodb.Options)) (*dynamodb.QueryOutput, error)
 	DeleteItem(ctx context.Context, params *dynamodb.DeleteItemInput, optFns ...func(*dynamodb.Options)) (*dynamodb.DeleteItemOutput, error)
-	DescribeTable(ctx context.Context, params *dynamodb.DescribeTableInput, optFns ...func(*dynamodb.Options)) (*dynamodb.DescribeTableOutput, error)
-	CreateTable(ctx context.Context, params *dynamodb.CreateTableInput, optFns ...func(*dynamodb.Options)) (*dynamodb.CreateTableOutput, error)
 }
 
 // ValidateUserID ensures the userId is safe for DynamoDB partition keys.
@@ -88,42 +85,6 @@ func (r *ResultRepository) Mode() string {
 		return "dynamodb+encrypted"
 	}
 	return "dynamodb"
-}
-
-// EnsureTable creates the DynamoDB table if it does not already exist.
-// Intended for local development against DynamoDB Local.
-func (r *ResultRepository) EnsureTable(ctx context.Context) error {
-	_, err := r.client.DescribeTable(ctx, &dynamodb.DescribeTableInput{
-		TableName: aws.String(r.tableName),
-	})
-	if err == nil {
-		return nil
-	}
-	var notFound *types.ResourceNotFoundException
-	if !errors.As(err, &notFound) {
-		return fmt.Errorf("dynamodb describe table %s: %w", r.tableName, err)
-	}
-
-	_, err = r.client.CreateTable(ctx, &dynamodb.CreateTableInput{
-		TableName:   aws.String(r.tableName),
-		BillingMode: types.BillingModePayPerRequest,
-		AttributeDefinitions: []types.AttributeDefinition{
-			{AttributeName: aws.String(attrUserID), AttributeType: types.ScalarAttributeTypeS},
-			{AttributeName: aws.String(attrResultSK), AttributeType: types.ScalarAttributeTypeS},
-		},
-		KeySchema: []types.KeySchemaElement{
-			{AttributeName: aws.String(attrUserID), KeyType: types.KeyTypeHash},
-			{AttributeName: aws.String(attrResultSK), KeyType: types.KeyTypeRange},
-		},
-	})
-	if err != nil {
-		var inUse *types.ResourceInUseException
-		if errors.As(err, &inUse) {
-			return nil
-		}
-		return fmt.Errorf("dynamodb create table %s: %w", r.tableName, err)
-	}
-	return nil
 }
 
 func (r *ResultRepository) SaveResult(ctx context.Context, result *quiz.QuizResult) error {

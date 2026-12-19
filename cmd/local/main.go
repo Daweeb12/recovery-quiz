@@ -200,13 +200,7 @@ func buildResultRepository(ctx context.Context, cfg Config) (*storage.ResultRepo
 		}
 	})
 
-	repo := storage.NewResultRepository(ddbClient, cfg.DynamoDBTable, enc)
-	if cfg.DynamoDBEndpoint != "" {
-		if err := repo.EnsureTable(ctx); err != nil {
-			return nil, err
-		}
-	}
-	return repo, nil
+	return storage.NewResultRepository(ddbClient, cfg.DynamoDBTable, enc), nil
 }
 
 func buildQuizEngine(cfg Config) (*quiz.Engine, error) {

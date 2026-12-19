@@ -19,36 +19,14 @@ import (
 )
 
 type fakeDynamoDBClient struct {
-	mu     sync.RWMutex
-	tables map[string]bool
-	items  map[string]map[string]map[string]types.AttributeValue // table -> "pk|sk" -> item
+	mu    sync.RWMutex
+	items map[string]map[string]map[string]types.AttributeValue // table -> "pk|sk" -> item
 }
 
 func newFakeDynamoDBClient() *fakeDynamoDBClient {
 	return &fakeDynamoDBClient{
-		tables: map[string]bool{},
-		items:  map[string]map[string]map[string]types.AttributeValue{},
+		items: map[string]map[string]map[string]types.AttributeValue{},
 	}
-}
-
-func (f *fakeDynamoDBClient) DescribeTable(_ context.Context, params *dynamodb.DescribeTableInput, _ ...func(*dynamodb.Options)) (*dynamodb.DescribeTableOutput, error) {
-	f.mu.RLock()
-	defer f.mu.RUnlock()
-	if !f.tables[aws.ToString(params.TableName)] {
-		return nil, &types.ResourceNotFoundException{Message: aws.String("table not found")}
-	}
-	return &dynamodb.DescribeTableOutput{}, nil
-}
-
-func (f *fakeDynamoDBClient) CreateTable(_ context.Context, params *dynamodb.CreateTableInput, _ ...func(*dynamodb.Options)) (*dynamodb.CreateTableOutput, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	name := aws.ToString(params.TableName)
-	f.tables[name] = true
-	if f.items[name] == nil {
-		f.items[name] = map[string]map[string]types.AttributeValue{}
-	}
-	return &dynamodb.CreateTableOutput{}, nil
 }
 
 func (f *fakeDynamoDBClient) PutItem(_ context.Context, params *dynamodb.PutItemInput, _ ...func(*dynamodb.Options)) (*dynamodb.PutItemOutput, error) {
@@ -110,13 +88,6 @@ func TestDynamoDBResultRepositoryEncryptedCRUD(t *testing.T) {
 	}
 
 	ctx := context.Background()
-	if err := repo.EnsureTable(ctx); err != nil {
-		t.Fatalf("ensure table: %v", err)
-	}
-	// Second EnsureTable should be a no-op.
-	if err := repo.EnsureTable(ctx); err != nil {
-		t.Fatalf("ensure table idempotent: %v", err)
-	}
 
 	older := &quiz.QuizResult{
 		ID:          "res-1",
